@@ -735,6 +735,7 @@ class UserReport(models.Model):
     
     STATUS_CHOICES = [
         ('pending', 'در انتظار بررسی'),
+        ('under_review', 'در دست بررسی'),
         ('confirmed', 'تایید شد'),
         ('dismissed', 'رد شد'),
     ]
@@ -764,6 +765,7 @@ class UserReport(models.Model):
     
     # محتوا
     reason = models.TextField(verbose_name='متن گزارش')
+    source_url = models.URLField(max_length=500, blank=True, default='', verbose_name='آدرس صفحه گزارش')
     screenshot = models.ImageField(
         upload_to='reports/screenshots/',
         null=True, blank=True,
@@ -771,7 +773,7 @@ class UserReport(models.Model):
     )
     
     # بررسی
-    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending', verbose_name='وضعیت')
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default='pending', verbose_name='وضعیت')
     reviewed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -781,6 +783,19 @@ class UserReport(models.Model):
     )
     reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاریخ بررسی')
     admin_note = models.TextField(blank=True, default='', verbose_name='یادداشت ادمین')
+    
+    # درخواست اطلاعات بیشتر
+    info_request_message = models.TextField(blank=True, default='', verbose_name='درخواست اطلاعات از گزارش‌دهنده')
+    info_requested_at = models.DateTimeField(null=True, blank=True, verbose_name='تاریخ درخواست اطلاعات')
+    
+    # پاسخ گزارش‌دهنده
+    reporter_reply = models.TextField(blank=True, default='', verbose_name='پاسخ گزارش‌دهنده')
+    reporter_reply_attachment = models.ImageField(
+        upload_to='reports/replies/',
+        null=True, blank=True,
+        verbose_name='عکس پاسخ گزارش‌دهنده'
+    )
+    reporter_replied_at = models.DateTimeField(null=True, blank=True, verbose_name='تاریخ پاسخ گزارش‌دهنده')
     
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='تاریخ گزارش')
     

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import { toast as sonnerToast } from 'sonner';
 
 export default function NotificationSystem() {
   const navigate = useNavigate();
@@ -8,6 +9,10 @@ export default function NotificationSystem() {
   const [unreadNormal, setUnreadNormal] = useState(0);
   const [unreadAlert, setUnreadAlert] = useState(0);
   const [showList, setShowList] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportForm, setReportForm] = useState({ reason: '', target_type: 'product', target_id: null, target_name: '' });
+  const [reportScreenshot, setReportScreenshot] = useState(null);
+  const [reportLoading, setReportLoading] = useState(false);
   const [toast, setToast] = useState(null);
   const [isAuth, setIsAuth] = useState(false);
   const lastNotifIdRef = useRef(null);
@@ -113,6 +118,15 @@ export default function NotificationSystem() {
               </span>
             </button>
           )}
+          
+          {/* آیکون ناظر */}
+          <button 
+            onClick={() => setShowReportModal(true)}
+            className="relative bg-white shadow-lg rounded-full p-2 text-lg hover:scale-105 transition-transform"
+            title="گزارش تخلف به ناظر"
+          >
+            👮
+          </button>
         </div>
       )}
 
@@ -196,6 +210,104 @@ export default function NotificationSystem() {
               >
                 📋 مشاهده همه
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* مودال گزارش تخلف */}
+      {showReportModal && (
+        <div className="fixed inset-0 bg-black/50 z-[9999] flex items-center justify-center p-3" onClick={() => setShowReportModal(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-3 rounded-t-2xl bg-gradient-to-l from-blue-600 to-blue-700">
+              <h3 className="font-bold text-white text-sm">
+                👮 گزارش تخلف به ناظر
+              </h3>
+              <button onClick={() => setShowReportModal(false)} className="text-white text-lg">✕</button>
+            </div>
+
+            <div className="p-3 space-y-3 overflow-y-auto flex-1">
+              <p className="text-[11px] text-gray-600 bg-blue-50 rounded-lg p-2">
+                اگر محتوا یا رفتار نامناسبی دیدید، لطفاً گزارش دهید. گزارش شما محرمانه است و توسط مدیر/ادمین بررسی می‌شود.
+              </p>
+
+              {/* نوع هدف */}
+              <div>
+                <label className="text-[10px] text-gray-500 mb-1 block">نوع تخلف</label>
+                <select
+                  value={reportForm.target_type}
+                  onChange={e => setReportForm({...reportForm, target_type: e.target.value})}
+                  className="w-full px-2 py-1.5 border rounded-lg text-xs"
+                >
+                  <option value="product">📦 محصول</option>
+                  <option value="shop">🏪 فروشگاه</option>
+                  <option value="user">👤 کاربر</option>
+                </select>
+              </div>
+
+              {/* توضیح */}
+              <div>
+                <label className="text-[10px] text-gray-500 mb-1 block">توضیح تخلف *</label>
+                <textarea
+                  value={reportForm.reason}
+                  onChange={e => setReportForm({...reportForm, reason: e.target.value})}
+                  rows={4}
+                  className="w-full px-2 py-1.5 border rounded-lg text-xs resize-none"
+                  placeholder="مثلاً: این محصول شامل تصویر نامناسب است..."
+                />
+              </div>
+
+              {/* اسکرین‌شات */}
+              <div>
+                <label className="text-[10px] text-gray-500 mb-1 block">اسکرین‌شات (اختیاری)</label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={e => setReportScreenshot(e.target.files[0])}
+                  className="w-full text-xs file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-[10px] file:font-bold file:bg-blue-50 file:text-blue-600 hover:file:bg-blue-100"
+                />
+                {reportScreenshot && (
+                  <p className="text-[10px] text-green-600 mt-1">✅ {reportScreenshot.name}</p>
+                )}
+              </div>
+            </div>
+
+            <div className="p-3 border-t bg-gray-50 flex gap-2 rounded-b-2xl">
+              <button
+                onClick={async () => {
+                  if (!reportForm.reason.trim()) {
+                    sonnerToast.error('لطفاً توضیح تخلف را وارد کنید');
+                    return;
+                  }
+                  setReportLoading(true);
+                  try {
+                    const formData = new FormData();
+                    formData.append('reason', reportForm.reason);
+                    formData.append('target_type', reportForm.target_type);
+                    formData.append('target_id', reportForm.target_id || 0);
+                    formData.append('target_name', reportForm.target_name || '');
+                    formData.append('source_url', window.location.href);
+                    if (reportScreenshot) formData.append('screenshot', reportScreenshot);
+
+                    const res = await api.post('/shops/reports/create/', formData, {
+                      headers: { 'Content-Type': 'multipart/form-data' }
+                    });
+                    sonnerToast.success(res.data.message);
+                    setShowReportModal(false);
+                    setReportForm({ reason: '', target_type: 'product', target_id: null, target_name: '' });
+                    setReportScreenshot(null);
+                  } catch (e) {
+                    sonnerToast.error(e?.response?.data?.error || 'خطا در ارسال گزارش');
+                  } finally {
+                    setReportLoading(false);
+                  }
+                }}
+                disabled={reportLoading}
+                className="flex-1 bg-blue-600 text-white py-2 rounded-lg text-xs font-bold disabled:opacity-50"
+              >
+                {reportLoading ? 'در حال ارسال...' : '📤 ارسال گزارش'}
+              </button>
+              <button onClick={() => setShowReportModal(false)} className="bg-gray-200 text-gray-600 px-4 py-2 rounded-lg text-xs font-bold">انصراف</button>
             </div>
           </div>
         </div>

@@ -23,6 +23,13 @@ export default function ControlCenterPage() {
   const [historyLogs, setHistoryLogs] = useState([]);
   const [historyUserScore, setHistoryUserScore] = useState(null);
   const [showPositiveModal, setShowPositiveModal] = useState(false);
+  const [activeTab, setActiveTab] = useState('users'); // users | reports
+  const [reports, setReports] = useState([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [selectedReport, setSelectedReport] = useState(null);
+  const [reportAdminNote, setReportAdminNote] = useState('');
+  const [showInfoRequestModal, setShowInfoRequestModal] = useState(false);
+  const [infoRequestMessage, setInfoRequestMessage] = useState('');
   const [positiveForm, setPositiveForm] = useState({
     action_type: 'invite_signup',
     count: 1,
@@ -111,6 +118,31 @@ export default function ControlCenterPage() {
   
   const clearSelection = () => setSelectedItems([]);
   
+  // وقتی گزارش باز می‌شه، نظر قبلی رو ریست کن
+  const openReport = (report) => {
+    setSelectedReport(report);
+    setReportAdminNote(report.admin_note || '');
+  };
+
+  const fetchReports = async () => {
+    setReportsLoading(true);
+    try {
+      const res = await api.get('/shops/reports/list/');
+      setReports(res.data.reports || []);
+    } catch (e) {
+      toast.error('خطا در بارگذاری گزارش‌ها');
+    } finally {
+      setReportsLoading(false);
+    }
+  };
+
+  // وقتی تب گزارش‌ها فعال شد، fetch کن
+  useEffect(() => {
+    if (activeTab === 'reports') {
+      fetchReports();
+    }
+  }, [activeTab]);
+
   const fetchHistory = async () => {
     if (selectedItems.length === 0) return;
     setHistoryLoading(true);
@@ -237,6 +269,29 @@ export default function ControlCenterPage() {
           <Link to="/dashboard" className="text-xs text-gray-500 hover:text-pink-600">← داشبورد</Link>
           <h1 className="text-lg font-extrabold text-gray-800 flex-1">🛡️ مرکز کنترل</h1>
         </div>
+        <div className="max-w-6xl mx-auto px-3 pb-2 flex gap-1">
+          <button
+            onClick={() => setActiveTab('users')}
+            className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${
+              activeTab === 'users' ? 'bg-pink-500 text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            }`}
+          >
+            👥 کاربران
+          </button>
+          <button
+            onClick={() => setActiveTab('reports')}
+            className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all relative ${
+              activeTab === 'reports' ? 'bg-blue-500 text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            }`}
+          >
+            📨 گزارش‌ها
+            {reports.filter(r => r.status === 'pending').length > 0 && (
+              <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[9px] rounded-full min-w-[16px] h-4 px-1 flex items-center justify-center">
+                {reports.filter(r => r.status === 'pending').length}
+              </span>
+            )}
+          </button>
+        </div>
       </header>
 
       {/* نوار ابزار عملیات */}
@@ -318,6 +373,8 @@ export default function ControlCenterPage() {
       )}
 
       <main className="max-w-6xl mx-auto px-3 py-4">
+        {activeTab === 'users' && (
+        <>
         {/* جستجو */}
         <div className="relative mb-3">
           <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -430,7 +487,287 @@ export default function ControlCenterPage() {
             ))}
           </div>
         )}
+        </>
+        )}
+
+        {/* تب گزارش‌ها */}
+        {activeTab === 'reports' && (
+          <div className="space-y-1.5">
+            {reportsLoading ? (
+              <div className="text-center py-10 text-gray-400 text-xs">در حال بارگذاری...</div>
+            ) : reports.length === 0 ? (
+              <div className="text-center py-10 text-gray-400 text-xs bg-white rounded-2xl border">گزارشی وجود ندارد</div>
+            ) : (
+              reports.map(r => (
+                <div
+                  key={r.id}
+                  onClick={() => openReport(r)}
+                  className={`bg-white rounded-lg border shadow-sm p-2 cursor-pointer hover:bg-gray-50 transition-all ${
+                    r.status === 'pending' ? 'border-blue-300' :
+                    r.status === 'confirmed' ? 'border-green-300' :
+                    'border-gray-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-base">
+                      {r.reporter_type === 'ai' && '🤖'}
+                      {r.reporter_type === 'consumer' && '👤'}
+                      {r.reporter_type === 'nazer' && '👮'}
+                      {r.reporter_type === 'admin' && '👨‍💼'}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-bold text-gray-800 truncate">
+                          {r.reason}
+                        </span>
+                      </div>
+                      <p className="text-[9px] text-gray-400 truncate">
+                        {r.reporter_phone} | {r.target_type_display}: {r.target_name || `#${r.target_id}`}
+                      </p>
+                    </div>
+                    <span className={`text-[9px] px-2 py-0.5 rounded font-bold flex-shrink-0 ${
+                      r.status === 'pending' ? 'bg-blue-100 text-blue-700' :
+                      r.status === 'confirmed' ? 'bg-green-100 text-green-700' :
+                      'bg-gray-100 text-gray-600'
+                    }`}>
+                      {r.status_display}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
       </main>
+
+      {/* مودال جزئیات گزارش */}
+      {selectedReport && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-3" onClick={() => setSelectedReport(null)}>
+          <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className={`flex items-center justify-between p-3 rounded-t-2xl ${
+              selectedReport.status === 'pending' ? 'bg-blue-500' :
+              selectedReport.status === 'confirmed' ? 'bg-green-500' :
+              'bg-gray-500'
+            }`}>
+              <h3 className="font-bold text-white text-sm">
+                {selectedReport.reporter_type === 'ai' && '🤖 '}
+                {selectedReport.reporter_type === 'consumer' && '👤 '}
+                {selectedReport.reporter_type === 'nazer' && '👮 '}
+                {selectedReport.reporter_type === 'admin' && '👨‍💼 '}
+                جزئیات گزارش #{selectedReport.id}
+              </h3>
+              <button onClick={() => { setSelectedReport(null); setReportAdminNote(''); }} className="text-white text-lg">✕</button>
+            </div>
+
+            <div className="p-3 space-y-3 overflow-y-auto flex-1">
+              {/* گزارش‌دهنده */}
+              <div className="bg-gray-50 rounded-lg p-2">
+                <p className="text-[10px] text-gray-500 mb-1">👤 شماره گزارش‌دهنده</p>
+                <p className="text-sm font-bold text-gray-800" dir="ltr">{selectedReport.reporter_phone || '—'}</p>
+                {selectedReport.reporter_name && (
+                  <p className="text-[10px] text-gray-500 mt-0.5">{selectedReport.reporter_name}</p>
+                )}
+              </div>
+
+              {/* هدف گزارش */}
+              <div className="bg-gray-50 rounded-lg p-2">
+                <p className="text-[10px] text-gray-500 mb-1">🎯 هدف گزارش</p>
+                <p className="text-sm font-bold text-gray-800">
+                  {selectedReport.target_type_display}: {selectedReport.target_name || `#${selectedReport.target_id}`}
+                </p>
+              </div>
+
+              {/* شرح گزارش */}
+              <div>
+                <p className="text-[10px] text-gray-500 mb-1">📝 شرح گزارش</p>
+                <div className="bg-white border rounded-lg p-2 text-xs text-gray-700 leading-6">
+                  {selectedReport.reason}
+                </div>
+              </div>
+
+              {/* لینک صفحه */}
+              {selectedReport.source_url && (
+                <div>
+                  <p className="text-[10px] text-gray-500 mb-1">🔗 لینک صفحه گزارش</p>
+                  <a
+                    href={selectedReport.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[10px] text-blue-600 underline break-all block bg-blue-50 rounded p-2"
+                    dir="ltr"
+                  >
+                    {selectedReport.source_url}
+                  </a>
+                </div>
+              )}
+
+              {/* عکس پیوست */}
+              {selectedReport.screenshot_url && (
+                <div>
+                  <p className="text-[10px] text-gray-500 mb-1">📷 عکس پیوست</p>
+                  <a href={selectedReport.screenshot_url} target="_blank" rel="noopener noreferrer">
+                    <img
+                      src={selectedReport.screenshot_url}
+                      alt="اسکرین‌شات"
+                      className="w-full max-h-64 object-contain rounded-lg border cursor-pointer hover:opacity-90 bg-gray-50"
+                    />
+                  </a>
+                </div>
+              )}
+
+              {/* درخواست اطلاعات (اگه فرستاده شده) */}
+              {selectedReport.info_request_message && (
+                <div className="bg-yellow-50 rounded-lg p-2 border border-yellow-200">
+                  <p className="text-[10px] text-yellow-800 font-bold mb-1">📝 درخواست اطلاعات شما:</p>
+                  <p className="text-xs text-gray-700">{selectedReport.info_request_message}</p>
+                </div>
+              )}
+
+              {/* پاسخ گزارش‌دهنده */}
+              {selectedReport.reporter_reply && (
+                <div className="bg-blue-50 rounded-lg p-2 border border-blue-200">
+                  <p className="text-[10px] text-blue-700 font-bold mb-1">💬 پاسخ گزارش‌دهنده:</p>
+                  <p className="text-xs text-gray-700">{selectedReport.reporter_reply}</p>
+                  {selectedReport.reporter_reply_attachment && (
+                    <a href={selectedReport.reporter_reply_attachment} target="_blank" rel="noopener noreferrer" className="block mt-1">
+                      <img src={selectedReport.reporter_reply_attachment} alt="پاسخ" className="w-full max-h-40 object-contain rounded border" />
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {/* فیلد نظر مدیر (برای بررسی) */}
+              {(selectedReport.status === 'pending' || selectedReport.status === 'under_review') && (
+                <div>
+                  <p className="text-[10px] text-gray-500 mb-1">💬 پیام به گزارش‌دهنده (اختیاری)</p>
+                  <textarea
+                    value={reportAdminNote}
+                    onChange={e => setReportAdminNote(e.target.value)}
+                    rows={3}
+                    className="w-full px-2 py-1.5 border rounded-lg text-xs resize-none"
+                    placeholder="مثلاً: گزارش شما بررسی شد و مورد تایید قرار گرفت. با تشکر از همکاری شما."
+                  />
+                </div>
+              )}
+
+              {/* نظر ادمین (اگه بررسی شده) */}
+              {selectedReport.status !== 'pending' && selectedReport.admin_note && (
+                <div className="bg-yellow-50 rounded-lg p-2">
+                  <p className="text-[10px] text-gray-500 mb-1">💬 نظر بررسی‌کننده</p>
+                  <p className="text-xs text-gray-700">{selectedReport.admin_note}</p>
+                </div>
+              )}
+            </div>
+
+            {/* دکمه‌ها */}
+            <div className="p-3 border-t bg-gray-50 flex gap-2 rounded-b-2xl">
+              {(selectedReport.status === 'pending' || selectedReport.status === 'under_review') ? (
+                <>
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await api.post(`/shops/reports/${selectedReport.id}/review/`, { action: 'confirm', admin_note: reportAdminNote || 'تایید شد' });
+                        toast.success(res.data.message);
+                        setSelectedReport(null);
+                        setReportAdminNote('');
+                        fetchReports();
+                      } catch (e) {
+                        toast.error(e?.response?.data?.error || 'خطا');
+                      }
+                    }}
+                    className="flex-1 bg-green-500 text-white py-2 rounded-lg text-xs font-bold"
+                  >
+                    ✅ تایید
+                  </button>
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await api.post(`/shops/reports/${selectedReport.id}/review/`, { action: 'dismiss', admin_note: reportAdminNote || 'رد شد' });
+                        toast.success(res.data.message);
+                        setSelectedReport(null);
+                        setReportAdminNote('');
+                        fetchReports();
+                      } catch (e) {
+                        toast.error(e?.response?.data?.error || 'خطا');
+                      }
+                    }}
+                    className="flex-1 bg-red-500 text-white py-2 rounded-lg text-xs font-bold"
+                  >
+                    ❌ رد
+                  </button>
+                  <button
+                    onClick={() => { setInfoRequestMessage(''); setShowInfoRequestModal(true); }}
+                    className="flex-1 bg-yellow-500 text-white py-2 rounded-lg text-xs font-bold"
+                  >
+                    📝 در دست بررسی
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={() => setSelectedReport(null)}
+                  className="flex-1 bg-gray-200 text-gray-700 py-2 rounded-lg text-xs font-bold"
+                >
+                  بستن
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* مودال درخواست اطلاعات بیشتر */}
+      {showInfoRequestModal && selectedReport && (
+        <div className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-3" onClick={() => setShowInfoRequestModal(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-3 rounded-t-2xl bg-yellow-500">
+              <h3 className="font-bold text-white text-sm">
+                📝 درخواست اطلاعات بیشتر
+              </h3>
+              <button onClick={() => setShowInfoRequestModal(false)} className="text-white text-lg">✕</button>
+            </div>
+            <div className="p-3 space-y-3">
+              <div className="bg-yellow-50 rounded-lg p-2 text-[10px] text-gray-600">
+                این پیام برای گزارش‌دهنده ({selectedReport.reporter_phone}) ارسال می‌شه و اون می‌تونه پاسخ بده.
+              </div>
+              <div>
+                <label className="text-[10px] text-gray-500 mb-1 block">متن درخواست *</label>
+                <textarea
+                  value={infoRequestMessage}
+                  onChange={e => setInfoRequestMessage(e.target.value)}
+                  rows={4}
+                  className="w-full px-2 py-1.5 border rounded-lg text-xs resize-none"
+                  placeholder="مثلاً: لطفاً عکس واضح‌تری از محصول ارسال کنید تا بررسی کنیم."
+                />
+              </div>
+            </div>
+            <div className="p-3 border-t bg-gray-50 flex gap-2 rounded-b-2xl">
+              <button
+                onClick={async () => {
+                  if (!infoRequestMessage.trim()) {
+                    toast.error('لطفاً متن درخواست را وارد کنید');
+                    return;
+                  }
+                  try {
+                    const res = await api.post(`/shops/reports/${selectedReport.id}/request-more-info/`, {
+                      message: infoRequestMessage,
+                    });
+                    toast.success(res.data.message);
+                    setShowInfoRequestModal(false);
+                    setSelectedReport(null);
+                    fetchReports();
+                  } catch (e) {
+                    toast.error(e?.response?.data?.error || 'خطا');
+                  }
+                }}
+                className="flex-1 bg-yellow-500 text-white py-2 rounded-lg text-xs font-bold"
+              >
+                📤 ارسال درخواست
+              </button>
+              <button onClick={() => setShowInfoRequestModal(false)} className="bg-gray-200 text-gray-600 px-4 py-2 rounded-lg text-xs font-bold">انصراف</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* مودال عملیات */}
       {/* مودال امتیاز جبرانی */}

@@ -1913,3 +1913,345 @@ def admin_positive_score(request):
         'delta': score,
         'message': f'{label}: {score:+d} امتیاز',
     })
+
+@extend_schema(description='ارسال گزارش تخلف توسط کاربر')
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def create_report(request):
+    """ثبت گزارش تخلف (از طرف کاربر)"""
+    from .models import UserReport
+    
+    reason = request.data.get('reason', '').strip()
+    target_type = request.data.get('target_type', 'product')
+    target_id = request.data.get('target_id')
+    target_name = request.data.get('target_name', '')
+    source_url = request.data.get('source_url', '')
+    
+    if not reason:
+        return Response({'error': 'متن گزارش الزامی است'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    if target_type not in ['product', 'shop', 'user']:
+        return Response({'error': 'نوع هدف نامعتبر'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    # چک محدودیت: حداکثر ۳ گزارش در ۲۴ ساعت برای هر هدف
+    from django.utils import timezone
+    from datetime import timedelta
+    recent_count = UserReport.objects.filter(
+        reporter=request.user,
+        target_type=target_type,
+        target_id=target_id,
+        created_at__gt=timezone.now() - timedelta(hours=24),
+    ).count()
+    if recent_count >= 3:
+        return Response({'error': 'شما در ۲۴ ساعت گذشته ۳ گزارش برای این مورد ثبت کرده‌اید. لطفاً بعداً تلاش کنید.'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    report = UserReport.objects.create(
+        reporter=request.user,
+        reporter_type='consumer',
+        target_type=target_type,
+        target_id=target_id,
+        target_name=target_name,
+        reason=reason,
+        source_url=source_url,
+        screenshot=request.FILES.get('screenshot'),
+        status='pending',
+    )
+    
+    # نوتیف به ادمین‌ها و مدیر
+    try:
+        from apps.users.models import User, Notification
+        admins = User.objects.filter(is_staff=True) | User.objects.filter(role='owner')
+        for admin in admins.distinct():
+            Notification.create_notif(
+                user=admin,
+                title='🚨 گزارش تخلف جدید',
+                message=f'گزارش جدید: {target_type} «{target_name}» - {reason[:50]}',
+                notif_type='alert',
+                link='/admin/control?tab=reports',
+                icon='🚨',
+            )
+    except Exception as e:
+        print('Report notif error:', e)
+    
+    return Response({
+        'success': True,
+        'report_id': report.id,
+        'message': 'گزارش شما ثبت شد و در اسرع وقت بررسی می‌شود',
+    })
+
+@extend_schema(description='لیست گزارش‌های تخلف (ادمین/مدیر)')
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def list_reports(request):
+    """لیست گزارش‌های تخلف"""
+    if not request.user.can_access_control:
+        return Response({'error': 'دسترسی ندارید'}, status=status.HTTP_403_FORBIDDEN)
+    
+    from .models import UserReport
+    
+    status_filter = request.query_params.get('status', '')
+    reports = UserReport.objects.all()
+    
+    if status_filter:
+        reports = reports.filter(status=status_filter)
+    
+    # اگه ادمین است (نه مدیر)، گزارش‌های مربوط به مدیر رو حذف کن
+    if not request.user.is_owner:
+        from apps.users.models import User
+        owner_ids = User.objects.filter(role='owner').values_list('id', flat=True)
+        reports = reports.exclude(reporter_id__in=owner_ids)
+    
+    reports = reports.order_by('-created_at')[:100]
+    
+    result = []
+    for r in reports:
+        result.append({
+            'id': r.id,
+            'reporter_type': r.reporter_type,
+            'reporter_type_display': r.get_reporter_type_display(),
+            'reporter_phone': r.reporter.phone if r.reporter else '',
+            'reporter_name': (r.reporter.get_full_name() if r.reporter else '') or '',
+            'target_type': r.target_type,
+            'target_type_display': r.get_target_type_display(),
+            'target_id': r.target_id,
+            'target_name': r.target_name,
+            'reason': r.reason,
+            'source_url': r.source_url,
+            'screenshot_url': r.screenshot.url if r.screenshot else '',
+            'status': r.status,
+            'status_display': r.get_status_display(),
+            'reviewed_by_phone': r.reviewed_by.phone if r.reviewed_by else '',
+            'reviewed_at': r.reviewed_at.isoformat() if r.reviewed_at else '',
+            'admin_note': r.admin_note,
+            'info_request_message': r.info_request_message,
+            'info_requested_at': r.info_requested_at.isoformat() if r.info_requested_at else '',
+            'reporter_reply': r.reporter_reply,
+            'reporter_reply_attachment': r.reporter_reply_attachment.url if r.reporter_reply_attachment else '',
+            'reporter_replied_at': r.reporter_replied_at.isoformat() if r.reporter_replied_at else '',
+            'created_at': r.created_at.isoformat(),
+        })
+    
+    return Response({'reports': result, 'count': len(result)})
+
+
+@extend_schema(description='بررسی گزارش تخلف (تایید/رد)')
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def review_report(request, report_id):
+    """بررسی گزارش - فقط ادمین/مدیر"""
+    if not request.user.can_access_control:
+        return Response({'error': 'دسترسی ندارید'}, status=status.HTTP_403_FORBIDDEN)
+    
+    from .models import UserReport
+    from django.utils import timezone
+    
+    try:
+        report = UserReport.objects.get(id=report_id)
+    except UserReport.DoesNotExist:
+        return Response({'error': 'گزارش یافت نشد'}, status=status.HTTP_404_NOT_FOUND)
+    
+    action = request.data.get('action')  # confirm / dismiss
+    admin_note = request.data.get('admin_note', '')
+    
+    if action not in ['confirm', 'dismiss']:
+        return Response({'error': 'action باید confirm یا dismiss باشد'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    report.status = 'confirmed' if action == 'confirm' else 'dismissed'
+    report.reviewed_by = request.user
+    report.reviewed_at = timezone.now()
+    report.admin_note = admin_note
+    report.save()
+    
+    # اگه تایید شد، امتیاز منفی به گزارش‌شونده و امتیاز مثبت به گزارش‌دهنده
+    if action == 'confirm':
+        try:
+            # پیدا کردن کاربر گزارش‌شونده
+            target_user = None
+            if report.target_type == 'user':
+                from apps.users.models import User
+                target_user = User.objects.filter(id=report.target_id).first()
+            elif report.target_type == 'shop':
+                from .models import Shop
+                shop = Shop.objects.filter(id=report.target_id).first()
+                target_user = shop.owner if shop else None
+            elif report.target_type == 'product':
+                from .models import Product
+                product = Product.objects.filter(id=report.target_id).first()
+                target_user = product.shop.owner if product else None
+            
+            # -5 برای گزارش‌شونده
+            if target_user:
+                log_admin_action(
+                    request.user,
+                    'report_confirmed',
+                    'user',
+                    target_user.id,
+                    target_user.get_full_name() or target_user.phone,
+                    reason=f'گزارش تاییدشده: {report.reason[:50]}',
+                    score_delta=-5,
+                    affected_user=target_user,
+                )
+            
+            # +1 برای گزارش‌دهنده (اگه کاربر عادی باشه)
+            if report.reporter and report.reporter_type == 'consumer':
+                log_admin_action(
+                    request.user,
+                    'report_help',
+                    'user',
+                    report.reporter.id,
+                    report.reporter.get_full_name() or report.reporter.phone,
+                    reason=f'گزارش مفید تاییدشده',
+                    score_delta=1,
+                    affected_user=report.reporter,
+                )
+        except Exception as e:
+            print('Review report score error:', e)
+    
+    # نوتیف به گزارش‌دهنده
+    try:
+        if report.reporter:
+            from apps.users.models import Notification
+            Notification.create_notif(
+                user=report.reporter,
+                title='📩 نتیجه گزارش تخلف' if action == 'dismiss' else '✅ گزارش شما تایید شد',
+                message='گزارش شما ' + ('تایید شد' if action == 'confirm' else 'رد شد') + (f' - {admin_note}' if admin_note else ''),
+                notif_type='order' if action == 'confirm' else 'system',
+                link='/dashboard',
+                icon='✅' if action == 'confirm' else '📩',
+            )
+    except Exception as e:
+        print('Report result notif error:', e)
+    
+    return Response({
+        'success': True,
+        'message': 'گزارش ' + ('تایید شد' if action == 'confirm' else 'رد شد'),
+    })
+
+@extend_schema(description='درخواست اطلاعات بیشتر از گزارش‌دهنده')
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def request_more_info(request, report_id):
+    """ادمین از گزارش‌دهنده اطلاعات بیشتر می‌خواد"""
+    if not request.user.can_access_control:
+        return Response({'error': 'دسترسی ندارید'}, status=status.HTTP_403_FORBIDDEN)
+    
+    from .models import UserReport
+    from django.utils import timezone
+    
+    try:
+        report = UserReport.objects.get(id=report_id)
+    except UserReport.DoesNotExist:
+        return Response({'error': 'گزارش یافت نشد'}, status=status.HTTP_404_NOT_FOUND)
+    
+    message = request.data.get('message', '').strip()
+    if not message:
+        return Response({'error': 'متن درخواست الزامی است'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    if not report.reporter:
+        return Response({'error': 'گزارش‌دهنده ثبت نشده'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    report.status = 'under_review'
+    report.info_request_message = message
+    report.info_requested_at = timezone.now()
+    report.reviewed_by = request.user
+    report.save()
+    
+    # نوتیف به گزارش‌دهنده
+    try:
+        from apps.users.models import Notification
+        Notification.create_notif(
+            user=report.reporter,
+            title='📝 مدیر از شما اطلاعات بیشتری خواسته',
+            message=f'گزارش #{report.id}: {message}',
+            notif_type='system',
+            link='/my-reports',
+            icon='📝',
+        )
+    except Exception as e:
+        print('Request info notif error:', e)
+    
+    return Response({
+        'success': True,
+        'message': 'درخواست اطلاعات ارسال شد',
+    })
+
+@extend_schema(description='لیست گزارش‌های من')
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def user_reports(request):
+    """لیست گزارش‌هایی که کاربر ثبت کرده"""
+    from .models import UserReport
+    
+    reports = UserReport.objects.filter(reporter=request.user).order_by('-created_at')
+    
+    result = []
+    for r in reports:
+        result.append({
+            'id': r.id,
+            'target_type': r.target_type,
+            'target_type_display': r.get_target_type_display(),
+            'target_name': r.target_name,
+            'reason': r.reason,
+            'screenshot_url': r.screenshot.url if r.screenshot else '',
+            'status': r.status,
+            'status_display': r.get_status_display(),
+            'admin_note': r.admin_note,
+            'info_request_message': r.info_request_message,
+            'info_requested_at': r.info_requested_at.isoformat() if r.info_requested_at else '',
+            'reporter_reply': r.reporter_reply,
+            'reporter_reply_attachment': r.reporter_reply_attachment.url if r.reporter_reply_attachment else '',
+            'reporter_replied_at': r.reporter_replied_at.isoformat() if r.reporter_replied_at else '',
+            'created_at': r.created_at.isoformat(),
+        })
+    
+    return Response({'reports': result, 'count': len(result)})
+
+
+@extend_schema(description='پاسخ به درخواست اطلاعات ادمین')
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def reply_to_report(request, report_id):
+    """کاربر به درخواست اطلاعات ادمین پاسخ می‌ده"""
+    from .models import UserReport
+    from django.utils import timezone
+    
+    try:
+        report = UserReport.objects.get(id=report_id, reporter=request.user)
+    except UserReport.DoesNotExist:
+        return Response({'error': 'گزارش یافت نشد'}, status=status.HTTP_404_NOT_FOUND)
+    
+    if report.status != 'under_review':
+        return Response({'error': 'این گزارش در وضعیت درخواست اطلاعات نیست'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    reply = request.data.get('reply', '').strip()
+    attachment = request.FILES.get('attachment')
+    
+    if not reply and not attachment:
+        return Response({'error': 'پاسخ یا عکس الزامی است'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    report.reporter_reply = reply or report.reporter_reply
+    if attachment:
+        report.reporter_reply_attachment = attachment
+    report.reporter_replied_at = timezone.now()
+    report.save()
+    
+    # نوتیف به ادمین‌ها و مدیر
+    try:
+        from apps.users.models import User, Notification
+        admins = User.objects.filter(is_staff=True) | User.objects.filter(role='owner')
+        for admin in admins.distinct():
+            Notification.create_notif(
+                user=admin,
+                title='📩 گزارش‌دهنده پاسخ داد',
+                message=f'گزارش #{report.id}: پاسخ جدید از {request.user.phone}',
+                notif_type='alert',
+                link='/admin/control?tab=reports',
+                icon='📩',
+            )
+    except Exception as e:
+        print('Reply notif error:', e)
+    
+    return Response({
+        'success': True,
+        'message': 'پاسخ شما ارسال شد',
+    })
