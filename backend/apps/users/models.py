@@ -102,6 +102,77 @@ class User(AbstractUser):
         return False
     
     @property
+    def can_hide_product(self):
+        if self.is_owner:
+            return True
+        return self.admin_permissions.get('can_hide_product', False)
+    
+    @property
+    def can_delete_product(self):
+        if self.is_owner:
+            return True
+        return self.admin_permissions.get('can_delete_product', False)
+    
+    @property
+    def can_restore_product(self):
+        if self.is_owner:
+            return True
+        return self.admin_permissions.get('can_restore_product', False)
+    
+    @property
+    def can_hide_shop(self):
+        if self.is_owner:
+            return True
+        return self.admin_permissions.get('can_hide_shop', False)
+    
+    @property
+    def can_restore_shop(self):
+        if self.is_owner:
+            return True
+        return self.admin_permissions.get('can_restore_shop', False)
+    
+    @property
+    def can_warn_user(self):
+        if self.is_owner:
+            return True
+        return self.admin_permissions.get('can_warn_user', False)
+    
+    @property
+    def can_ban_user(self):
+        if self.is_owner:
+            return True
+        return self.admin_permissions.get('can_ban_user', False)
+    
+    @property
+    def can_unban_user(self):
+        if self.is_owner:
+            return True
+        return self.admin_permissions.get('can_unban_user', False)
+    
+    @property
+    def can_give_score(self):
+        if self.is_owner:
+            return True
+        return self.admin_permissions.get('can_give_score', False)
+    
+    @property
+    def can_review_reports(self):
+        if self.is_owner:
+            return True
+        return self.admin_permissions.get('can_review_reports', False)
+    
+    @property
+    def can_view_logs(self):
+        if self.is_owner:
+            return True
+        return self.admin_permissions.get('can_view_logs', False)
+    
+    @property
+    def can_set_admin(self):
+        """فقط مدیر می‌تونه ادمین تعیین کنه"""
+        return self.is_owner
+    
+    @property
     def is_seller(self):
         return self.user_type in ['seller', 'hybrid']
     

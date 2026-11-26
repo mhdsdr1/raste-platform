@@ -93,8 +93,13 @@ class UserSerializer(serializers.ModelSerializer):
             'avatar', 'birthday', 'preferred_contact', 'subscription_plan',
             'is_active', 'is_blocked', 'created_at',
             'role', 'is_owner', 'is_admin', 'can_access_control',
+            'admin_permissions',
+            'can_hide_product', 'can_delete_product', 'can_restore_product',
+            'can_hide_shop', 'can_restore_shop',
+            'can_warn_user', 'can_ban_user', 'can_unban_user',
+            'can_give_score', 'can_review_reports', 'can_view_logs', 'can_set_admin',
         ]
-        read_only_fields = ['id', 'phone', 'user_type', 'created_at', 'is_active', 'is_blocked', 'role', 'is_owner', 'is_admin', 'can_access_control']
+        read_only_fields = ['id', 'phone', 'user_type', 'created_at', 'is_active', 'is_blocked', 'role', 'is_owner', 'is_admin', 'can_access_control', 'admin_permissions', 'can_hide_product', 'can_delete_product', 'can_restore_product', 'can_hide_shop', 'can_restore_shop', 'can_warn_user', 'can_ban_user', 'can_unban_user', 'can_give_score', 'can_review_reports', 'can_view_logs', 'can_set_admin']
 
 class NotificationSerializer(serializers.ModelSerializer):
     notif_type_display = serializers.CharField(source='get_notif_type_display', read_only=True)

@@ -2,6 +2,7 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path('users/<int:user_id>/set-admin-permissions/', views.set_admin_permissions, name='set-admin-permissions'),
     # نوتیفیکیشن‌ها
     path('notifications/', views.notification_list, name='notifications'),
     path('notifications/unread/', views.notification_unread_count, name='notif-unread'),

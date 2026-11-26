@@ -1526,6 +1526,34 @@ def admin_tree(request):
         'total': users_qs.count(),
     })
 
+def can_perform_action(user, action, item_type):
+    """بررسی دسترسی کاربر برای انجام عملیات"""
+    if user.is_owner:
+        return True
+    
+    # نقشه دسترسی‌ها
+    permission_map = {
+        ('soft_delete', 'product'): 'can_hide_product',
+        ('hard_delete', 'product'): 'can_delete_product',
+        ('restore', 'product'): 'can_restore_product',
+        ('soft_delete', 'shop'): 'can_hide_shop',
+        ('ban', 'shop'): 'can_hide_shop',
+        ('restore', 'shop'): 'can_restore_shop',
+        ('warning', 'user'): 'can_warn_user',
+        ('ban', 'user'): 'can_ban_user',
+        ('restore', 'user'): 'can_unban_user',
+        ('history', 'user'): 'can_view_logs',
+        ('history', 'shop'): 'can_view_logs',
+        ('history', 'product'): 'can_view_logs',
+    }
+    
+    permission_name = permission_map.get((action, item_type))
+    if not permission_name:
+        return False
+    
+    return getattr(user, permission_name, False)
+
+
 @extend_schema(description='عملیات گروهی ادمین (حذف/بن/هشدار/بازگردانی)')
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
@@ -1561,6 +1589,11 @@ def admin_bulk_action(request):
                 # فقط مدیر می‌تونه ادمین‌ها و مدیر رو تغییر بده
                 if obj.role in ['admin', 'owner'] and not request.user.is_owner:
                     results.append({'id': item_id, 'status': 'forbidden', 'name': item.get('name')})
+                    continue
+                
+                # بررسی دسترسی
+                if not can_perform_action(request.user, action, 'user'):
+                    results.append({'id': item_id, 'status': 'forbidden', 'name': item.get('name'), 'error': 'دسترسی ندارید'})
                     continue
                 
                 if action == 'soft_delete':
@@ -1642,6 +1675,11 @@ def admin_bulk_action(request):
                 if obj.owner.role == 'owner' and not request.user.is_owner:
                     results.append({'id': item_id, 'status': 'forbidden', 'name': item.get('name')})
                     continue
+                
+                # بررسی دسترسی
+                if not can_perform_action(request.user, action, 'shop'):
+                    results.append({'id': item_id, 'status': 'forbidden', 'name': item.get('name'), 'error': 'دسترسی ندارید'})
+                    continue
                 if action == 'soft_delete':
                     obj.is_active = False
                     obj.save()
@@ -1699,6 +1737,11 @@ def admin_bulk_action(request):
                 # ادمین نمی‌تونه روی محصولات مدیر عملیات بزنه
                 if obj.shop.owner.role == 'owner' and not request.user.is_owner:
                     results.append({'id': item_id, 'status': 'forbidden', 'name': item.get('name')})
+                    continue
+                
+                # بررسی دسترسی
+                if not can_perform_action(request.user, action, 'product'):
+                    results.append({'id': item_id, 'status': 'forbidden', 'name': item.get('name'), 'error': 'دسترسی ندارید'})
                     continue
                 if action == 'soft_delete':
                     obj.is_deleted = True

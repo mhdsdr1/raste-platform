@@ -30,6 +30,10 @@ export default function ControlCenterPage() {
   const [reportAdminNote, setReportAdminNote] = useState('');
   const [showInfoRequestModal, setShowInfoRequestModal] = useState(false);
   const [infoRequestMessage, setInfoRequestMessage] = useState('');
+  const [showPermissionsModal, setShowPermissionsModal] = useState(false);
+  const [permTarget, setPermTarget] = useState(null);
+  const [permIsAdmin, setPermIsAdmin] = useState(false);
+  const [permValues, setPermValues] = useState({});
   const [positiveForm, setPositiveForm] = useState({
     action_type: 'invite_signup',
     count: 1,
@@ -122,6 +126,20 @@ export default function ControlCenterPage() {
   const openReport = (report) => {
     setSelectedReport(report);
     setReportAdminNote(report.admin_note || '');
+  };
+
+  const openPermissions = (u) => {
+    setPermTarget(u);
+    setPermIsAdmin(u.role === 'admin');
+    // پر کردن دسترسی‌ها از user
+    const perms = {};
+    ['can_access_control', 'can_hide_product', 'can_delete_product', 'can_restore_product',
+     'can_hide_shop', 'can_restore_shop', 'can_warn_user', 'can_ban_user', 'can_unban_user',
+     'can_give_score', 'can_review_reports', 'can_view_logs'].forEach(k => {
+      perms[k] = u.admin_permissions?.[k] || false;
+    });
+    setPermValues(perms);
+    setShowPermissionsModal(true);
   };
 
   const fetchReports = async () => {
@@ -305,58 +323,78 @@ export default function ControlCenterPage() {
             {/* محصول */}
             {selectionType === 'product' && (
               <>
-                <button onClick={() => { setActionType('soft_delete'); setShowActionModal(true); }}
-                  className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
-                  👁️ پنهان
-                </button>
-                <button onClick={() => { setActionType('hard_delete'); setShowActionModal(true); }}
-                  className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
-                  🗑️ حذف
-                </button>
-                <button onClick={() => { setActionType('restore'); setShowActionModal(true); }}
-                  className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
-                  ♻️ بازگردانی
-                </button>
+                {user?.can_hide_product && (
+                  <button onClick={() => { setActionType('soft_delete'); setShowActionModal(true); }}
+                    className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
+                    👁️ پنهان
+                  </button>
+                )}
+                {user?.can_delete_product && (
+                  <button onClick={() => { setActionType('hard_delete'); setShowActionModal(true); }}
+                    className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
+                    🗑️ حذف
+                  </button>
+                )}
+                {user?.can_restore_product && (
+                  <button onClick={() => { setActionType('restore'); setShowActionModal(true); }}
+                    className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
+                    ♻️ بازگردانی
+                  </button>
+                )}
               </>
             )}
             
             {/* فروشگاه */}
             {selectionType === 'shop' && (
               <>
-                <button onClick={() => { setActionType('soft_delete'); setShowActionModal(true); }}
-                  className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
-                  👁️ پنهان
-                </button>
-                <button onClick={() => { setActionType('restore'); setShowActionModal(true); }}
-                  className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
-                  ♻️ بازگردانی
-                </button>
+                {user?.can_hide_shop && (
+                  <button onClick={() => { setActionType('soft_delete'); setShowActionModal(true); }}
+                    className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
+                    👁️ پنهان
+                  </button>
+                )}
+                {user?.can_restore_shop && (
+                  <button onClick={() => { setActionType('restore'); setShowActionModal(true); }}
+                    className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
+                    ♻️ بازگردانی
+                  </button>
+                )}
               </>
             )}
             
             {/* کاربر */}
             {selectionType === 'user' && (
               <>
-                <button onClick={() => { setActionType('warning'); setShowActionModal(true); }}
-                  className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
-                  ⚠️ هشدار
-                </button>
-                <button onClick={() => { setActionType('ban'); setShowActionModal(true); }}
-                  className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
-                  ⛔ بن تا تاریخ
-                </button>
-                <button onClick={() => { setShowPositiveModal(true); }}
-                  className="text-[10px] bg-amber-500/40 hover:bg-amber-500/60 px-2 py-1 rounded font-bold">
-                  ➕ امتیاز جبرانی
-                </button>
-                <button onClick={() => { setActionType('restore'); setShowActionModal(true); }}
-                  className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
-                  ♻️ رفع مسدودی
-                </button>
-                <button onClick={() => { setActionType('history'); setShowActionModal(true); }}
-                  className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
-                  📋 سابقه
-                </button>
+                {user?.can_warn_user && (
+                  <button onClick={() => { setActionType('warning'); setShowActionModal(true); }}
+                    className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
+                    ⚠️ هشدار
+                  </button>
+                )}
+                {user?.can_ban_user && (
+                  <button onClick={() => { setActionType('ban'); setShowActionModal(true); }}
+                    className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
+                    ⛔ بن تا تاریخ
+                  </button>
+                )}
+                {user?.can_give_score && (
+                  <button onClick={() => { setShowPositiveModal(true); }}
+                    className="text-[10px] bg-amber-500/40 hover:bg-amber-500/60 px-2 py-1 rounded font-bold">
+                    ➕ امتیاز جبرانی
+                  </button>
+                )}
+                {user?.can_unban_user && (
+                  <button onClick={() => { setActionType('restore'); setShowActionModal(true); }}
+                    className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
+                    ♻️ رفع مسدودی
+                  </button>
+                )}
+                {user?.can_view_logs && (
+                  <button onClick={() => { setActionType('history'); setShowActionModal(true); }}
+                    className="text-[10px] bg-white/20 hover:bg-white/30 px-2 py-1 rounded font-bold">
+                    📋 سابقه
+                  </button>
+                )}
               </>
             )}
             
@@ -421,6 +459,15 @@ export default function ControlCenterPage() {
                       {u.shops_count} فروشگاه | {u.total_products} محصول
                     </p>
                   </div>
+                  {user?.is_owner && u.role !== 'owner' && (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); openPermissions(u); }}
+                      className="text-[10px] bg-gray-100 hover:bg-gray-200 text-gray-700 px-2 py-1 rounded font-bold"
+                      title="تنظیم دسترسی‌ها"
+                    >
+                      ⚙️
+                    </button>
+                  )}
                 </div>
 
                 {/* فروشگاه‌ها */}
@@ -710,6 +757,103 @@ export default function ControlCenterPage() {
                   بستن
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* مودال تنظیم دسترسی‌ها */}
+      {showPermissionsModal && permTarget && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-3" onClick={() => setShowPermissionsModal(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-3 rounded-t-2xl bg-gradient-to-l from-purple-500 to-purple-600">
+              <h3 className="font-bold text-white text-sm">
+                ⚙️ تنظیم دسترسی‌ها
+              </h3>
+              <button onClick={() => setShowPermissionsModal(false)} className="text-white text-lg">✕</button>
+            </div>
+
+            <div className="p-3 space-y-3 overflow-y-auto flex-1">
+              {/* نام کاربر */}
+              <div className="bg-purple-50 rounded-lg p-2">
+                <p className="text-xs font-bold text-gray-800">{permTarget.name}</p>
+                <p className="text-[10px] text-gray-500" dir="ltr">{permTarget.phone}</p>
+              </div>
+
+              {/* تیک ادمین */}
+              <label className="flex items-center gap-2 p-3 bg-gray-50 rounded-lg cursor-pointer border-2 border-gray-200 hover:border-purple-300">
+                <input
+                  type="checkbox"
+                  checked={permIsAdmin}
+                  onChange={e => setPermIsAdmin(e.target.checked)}
+                  className="w-4 h-4 cursor-pointer"
+                />
+                <span className="text-sm font-bold text-gray-800">🛡️ ادمین است</span>
+              </label>
+
+              {/* لیست دسترسی‌ها */}
+              {permIsAdmin && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] text-gray-500 font-bold mb-1">دسترسی‌های مجاز:</p>
+                  
+                  {[
+                    { key: 'can_access_control', label: '🛡️ دسترسی به مرکز کنترل', req: true },
+                    { key: 'can_hide_product', label: '👁️ پنهان کردن محصول' },
+                    { key: 'can_delete_product', label: '🗑️ حذف کامل محصول' },
+                    { key: 'can_restore_product', label: '♻️ بازگردانی محصول' },
+                    { key: 'can_hide_shop', label: '🏪 پنهان کردن فروشگاه' },
+                    { key: 'can_restore_shop', label: '♻️ بازگردانی فروشگاه' },
+                    { key: 'can_warn_user', label: '⚠️ هشدار به کاربر' },
+                    { key: 'can_ban_user', label: '⛔ بن کاربر' },
+                    { key: 'can_unban_user', label: '♻️ رفع مسدودی' },
+                    { key: 'can_give_score', label: '➕ امتیاز جبرانی' },
+                    { key: 'can_review_reports', label: '📨 بررسی گزارش‌ها' },
+                    { key: 'can_view_logs', label: '📋 مشاهده سابقه' },
+                  ].map(item => (
+                    <label
+                      key={item.key}
+                      className={`flex items-center gap-2 p-2 rounded-lg cursor-pointer text-xs ${
+                        item.req && !permValues[item.key] ? 'bg-red-50' : 'bg-gray-50 hover:bg-gray-100'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={permValues[item.key] || false}
+                        onChange={e => setPermValues({...permValues, [item.key]: e.target.checked})}
+                        className="cursor-pointer"
+                      />
+                      <span className="text-gray-700">{item.label}</span>
+                      {item.req && <span className="text-[9px] text-red-500 mr-auto">الزامی برای ادمین</span>}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="p-3 border-t bg-gray-50 flex gap-2 rounded-b-2xl">
+              <button
+                onClick={async () => {
+                  try {
+                    // اگه ادمین است، can_access_control الزامیه
+                    const finalPerms = { ...permValues };
+                    if (permIsAdmin) finalPerms.can_access_control = true;
+                    
+                    const res = await api.post(`/users/users/${permTarget.id}/set-admin-permissions/`, {
+                      is_admin: permIsAdmin,
+                      permissions: finalPerms,
+                    });
+                    toast.success(res.data.message);
+                    setShowPermissionsModal(false);
+                    fetchTree();
+                  } catch (e) {
+                    toast.error(e?.response?.data?.error || 'خطا');
+                  }
+                }}
+                className="flex-1 bg-purple-500 hover:bg-purple-600 text-white py-2 rounded-lg text-xs font-bold"
+              >
+                ✓ ذخیره
+              </button>
+              <button onClick={() => setShowPermissionsModal(false)} className="bg-gray-200 text-gray-600 px-4 py-2 rounded-lg text-xs font-bold">انصراف</button>
             </div>
           </div>
         </div>
