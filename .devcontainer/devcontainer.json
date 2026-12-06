@@ -31,6 +31,5 @@
         "dbaeumer.vscode-eslint"
       ]
     }
-  },
-  "postCreateCommand": "sudo apt update && sudo apt install -y git-lfs && git lfs install"
+  }
 }
