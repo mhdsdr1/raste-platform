@@ -173,6 +173,19 @@ def me(request):
     data['is_owner'] = user.is_owner
     data['is_admin'] = user.is_admin
     data['can_access_control'] = user.can_access_control
+    data['admin_permissions'] = user.admin_permissions
+    data['can_hide_product'] = user.can_hide_product
+    data['can_delete_product'] = user.can_delete_product
+    data['can_restore_product'] = user.can_restore_product
+    data['can_hide_shop'] = user.can_hide_shop
+    data['can_restore_shop'] = user.can_restore_shop
+    data['can_warn_user'] = user.can_warn_user
+    data['can_ban_user'] = user.can_ban_user
+    data['can_unban_user'] = user.can_unban_user
+    data['can_give_score'] = user.can_give_score
+    data['can_review_reports'] = user.can_review_reports
+    data['can_view_logs'] = user.can_view_logs
+    data['can_set_admin'] = user.can_set_admin
     return Response(data)
 
 # ═══════════════════════════════════════════════════════════
@@ -389,3 +402,44 @@ def notification_delete(request, notif_id):
         return Response({'message': 'حذف شد'})
     except Notification.DoesNotExist:
         return Response({'error': 'یافت نشد'}, status=status.HTTP_404_NOT_FOUND)
+
+@extend_schema(description='تنظیم دسترسی‌های ادمین (فقط مدیر)')
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def set_admin_permissions(request, user_id):
+    """مدیر دسترسی‌های یه کاربر رو تنظیم می‌کنه"""
+    if not request.user.is_owner:
+        return Response({'error': 'فقط مدیر دسترسی دارد'}, status=status.HTTP_403_FORBIDDEN)
+    
+    from .models import User
+    
+    try:
+        target = User.objects.get(id=user_id)
+    except User.DoesNotExist:
+        return Response({'error': 'کاربر یافت نشد'}, status=status.HTTP_404_NOT_FOUND)
+    
+    # اگه target خود مدیره، نمی‌تونه تغییر بده
+    if target.is_owner:
+        return Response({'error': 'نمی‌توانید دسترسی مدیر را تغییر دهید'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    is_admin = request.data.get('is_admin', False)
+    permissions = request.data.get('permissions', {})
+    
+    if is_admin:
+        target.role = 'admin'
+        target.is_staff = True
+    else:
+        target.role = 'user'
+        target.is_staff = False
+        permissions = {}
+    
+    # ذخیره دسترسی‌ها
+    target.admin_permissions = permissions
+    target.save()
+    
+    return Response({
+        'success': True,
+        'message': f'دسترسی‌های {target.phone} تنظیم شد',
+        'role': target.role,
+        'admin_permissions': target.admin_permissions,
+    })
