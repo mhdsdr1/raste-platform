@@ -1,0 +1,6 @@
+# Development & testing dependencies
+-r requirements.txt
+pytest>=9.0
+pytest-django>=4.14
+pytest-cov>=7.0
+factory-boy>=3.3
