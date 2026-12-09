@@ -467,6 +467,13 @@ class InstallmentPlan(models.Model):
         related_name='installment_plans',
         verbose_name='فروشگاه'
     )
+    person = models.ForeignKey(
+        'users.Person',
+        on_delete=models.SET_NULL,
+        related_name='installment_plans',
+        null=True, blank=True,
+        verbose_name='شخص'
+    )
     
     # اطلاعات شخص
     person_name = models.CharField(max_length=100, verbose_name='نام')
