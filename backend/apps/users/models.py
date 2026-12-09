@@ -62,6 +62,15 @@ class User(AbstractUser):
     role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='user', verbose_name='نقش')
     admin_permissions = models.JSONField(default=dict, blank=True, verbose_name='دسترسی‌های ادمین')
     
+    # اتصال به Person (هویت شخص)
+    person = models.OneToOneField(
+        'Person',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='user',
+        verbose_name='شخص'
+    )
+    
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='تاریخ عضویت')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='آخرین به‌روزرسانی')
     
@@ -539,3 +548,71 @@ class Notification(models.Model):
             link=link,
             icon=icon,
         )
+
+
+class Person(models.Model):
+    """
+    شخص حقیقی — مستقل از User.
+    منبع حقیقت برای هویت همه اشخاص (کاربر، بدهکار، بستانکار، ...).
+    هر شخص با کد ملی و شماره همراه یکتا شناخته می‌شه.
+    می‌تونه به یک User وصل باشه (اگه حساب کاربری داره) یا نه.
+    """
+
+    GENDER_CHOICES = [
+        ('male', 'مرد'),
+        ('female', 'زن'),
+        ('other', 'سایر'),
+    ]
+
+    MARITAL_STATUS_CHOICES = [
+        ('single', 'مجرد'),
+        ('married', 'متاهل'),
+    ]
+
+    national_id = models.CharField(
+        max_length=10, unique=True, db_index=True,
+        verbose_name='کد ملی'
+    )
+    first_name = models.CharField(max_length=100, verbose_name='نام')
+    last_name = models.CharField(max_length=100, verbose_name='نام خانوادگی')
+    phone = models.CharField(
+        max_length=15, unique=True, db_index=True,
+        verbose_name='شماره همراه'
+    )
+    gender = models.CharField(
+        max_length=10, choices=GENDER_CHOICES, blank=True, default='',
+        verbose_name='جنسیت'
+    )
+    marital_status = models.CharField(
+        max_length=10, choices=MARITAL_STATUS_CHOICES, blank=True, default='',
+        verbose_name='وضعیت تاهل'
+    )
+    birth_date = models.DateField(null=True, blank=True, verbose_name='تاریخ تولد')
+
+    is_active = models.BooleanField(default=True, verbose_name='فعال')
+    deleted_at = models.DateTimeField(null=True, blank=True, verbose_name='تاریخ حذف')
+
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='تاریخ ایجاد')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='آخرین بروزرسانی')
+
+    class Meta:
+        verbose_name = 'شخص'
+        verbose_name_plural = 'اشخاص'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['national_id']),
+            models.Index(fields=['phone']),
+            models.Index(fields=['last_name', 'first_name']),
+        ]
+
+    def __str__(self):
+        return f'{self.first_name} {self.last_name} ({self.national_id})'
+
+    @property
+    def full_name(self):
+        return f'{self.first_name} {self.last_name}'.strip()
+
+    @property
+    def has_user(self):
+        """آیا این شخص حساب کاربری داره؟"""
+        return hasattr(self, 'user') and self.user is not None
