@@ -292,6 +292,13 @@ class SellerDebt(models.Model):
         null=True, blank=True,
         verbose_name='فروشگاه'
     )
+    person = models.ForeignKey(
+        'users.Person',
+        on_delete=models.SET_NULL,
+        related_name='debts',
+        null=True, blank=True,
+        verbose_name='شخص'
+    )
     debt_type = models.CharField(
         max_length=10,
         choices=DEBT_TYPE_CHOICES,
