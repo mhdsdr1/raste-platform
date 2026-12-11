@@ -18,6 +18,10 @@ class User(AbstractUser):
     ]
     user_type = models.CharField(max_length=20, choices=USER_TYPES, default='buyer', verbose_name='نوع کاربر')
     
+    # نقش‌های چندگانه (buyer, seller, courier, service_provider)
+    ROLE_KEYS = ['buyer', 'seller', 'courier', 'service_provider']
+    roles = models.JSONField(default=list, blank=True, verbose_name='نقش‌ها')
+    
     PREFERRED_CONTACT_CHOICES = [
         ('sms', 'پیامک'),
         ('eitaa', 'ایتا'),
@@ -182,16 +186,20 @@ class User(AbstractUser):
         return self.is_owner
     
     @property
+    def is_buyer(self):
+        return 'buyer' in self.roles or self.user_type in ['buyer', 'hybrid']
+    
+    @property
     def is_seller(self):
-        return self.user_type in ['seller', 'hybrid']
+        return 'seller' in self.roles or self.user_type in ['seller', 'hybrid']
     
     @property
     def is_courier(self):
-        return self.user_type == 'courier'
+        return 'courier' in self.roles or self.user_type == 'courier'
     
     @property
     def is_service_provider(self):
-        return self.user_type == 'service_provider'
+        return 'service_provider' in self.roles or self.user_type == 'service_provider'
     
     @property
     def subscription_active(self):
