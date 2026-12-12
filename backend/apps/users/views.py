@@ -1,5 +1,5 @@
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, authentication_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from django.utils import timezone
@@ -81,33 +81,26 @@ def verify_otp(request):
     otp.is_used = True
     otp.save()
     
-    if purpose == 'register':
-        user = User.objects.create_user(
-            username=phone,
-            phone=phone,
-            user_type=user_type,
-            trial_used=True,
-            subscription_plan='free',
-            subscription_start=timezone.now(),
-            subscription_expiry=timezone.now() + timezone.timedelta(days=14),
-        )
-        
-        # ثبت لاگ امنیتی
-        AbuseLog.objects.create(
-            user=user,
-            phone=phone,
-            device_id=request.data.get('device_id'),
-            ip_address=request.META.get('REMOTE_ADDR', '0.0.0.0'),
-            risk_score=0,
-            action_taken='allowed',
-        )
-        
-        message = 'ثبت‌نام با موفقیت انجام شد.'
-    elif purpose == 'login':
+    # ===== purpose='login' (جریان جدید) =====
+    if purpose == 'login':
         try:
             user = User.objects.get(phone=phone)
         except User.DoesNotExist:
-            return Response({'error': 'کاربری یافت نشد.'}, status=status.HTTP_404_NOT_FOUND)
+            # کاربر جدید → User نساز! فقط signup_token بده
+            from rest_framework_simplejwt.tokens import AccessToken
+            from datetime import timedelta as _td
+
+            signup_token = AccessToken()
+            signup_token.set_exp(lifetime=_td(minutes=15))
+            signup_token['phone'] = phone
+            signup_token['purpose'] = 'signup'
+            signup_token['user_type'] = user_type
+
+            return Response({
+                'is_new_user': True,
+                'signup_token': str(signup_token),
+                'message': 'کد تأیید شد. لطفاً پروفایل خود را تکمیل کنید.',
+            }, status=status.HTTP_200_OK)
         
         # بررسی مسدودیت
         if user.is_blocked:
@@ -525,4 +518,115 @@ def logout_view(request):
 
     response = Response({'message': 'خروج موفق'})
     response.delete_cookie(REFRESH_COOKIE_NAME)
+    return response
+
+
+# ==================== Complete Profile (ثبت‌نام خودکار) ====================
+
+@extend_schema(
+    description='تکمیل پروفایل بعد از ثبت‌نام خودکار (نیاز به signup_token)',
+)
+@api_view(['POST'])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def complete_profile(request):
+    """تکمیل پروفایل: ساخت Person + User + اتصال + صدور JWT"""
+    from rest_framework_simplejwt.tokens import AccessToken
+    from .serializers import CompleteProfileSerializer, UserSerializer
+    from apps.users.models import Person
+
+    # 1. خواندن signup_token از هدر
+    auth_header = request.headers.get('Authorization', '')
+    if not auth_header.startswith('Bearer '):
+        return Response({'error': 'توکن ثبت‌نام یافت نشد.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    raw_token = auth_header.split(' ', 1)[1]
+    try:
+        token = AccessToken(raw_token)
+        if token.get('purpose') != 'signup':
+            return Response({'error': 'توکن نامعتبر.'}, status=status.HTTP_401_UNAUTHORIZED)
+        phone = token.get('phone')
+        user_type = token.get('user_type', 'buyer')
+    except Exception:
+        return Response({'error': 'توکن منقضی شده.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    if not phone:
+        return Response({'error': 'شماره همراه در توکن نیست.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    # 2. اگه User از قبل ساخته شده (دو بار submit) → خطا
+    if User.objects.filter(phone=phone).exists():
+        return Response({'error': 'این شماره قبلاً ثبت‌نام کرده است.'}, status=status.HTTP_409_CONFLICT)
+
+    # 3. اعتبارسنجی فرم
+    serializer = CompleteProfileSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+
+    # 4. چک تکراری نبودن کد ملی
+    if Person.objects.filter(national_id=data['national_id']).exists():
+        return Response(
+            {'error': 'این کد ملی قبلاً ثبت شده است.'},
+            status=status.HTTP_409_CONFLICT,
+        )
+
+    # 5. ساخت Person
+    person = Person.objects.create(
+        national_id=data['national_id'],
+        first_name=data['first_name'],
+        last_name=data['last_name'],
+        phone=phone,
+        gender=data.get('gender', '') or '',
+        marital_status=data.get('marital_status', '') or '',
+        birth_date=data.get('birth_date'),
+    )
+
+    # 6. نقش‌ها
+    roles = ['buyer']
+    if user_type in ['seller', 'courier', 'service_provider']:
+        roles.append(user_type)
+    elif user_type == 'hybrid':
+        roles.append('seller')
+
+    # 7. ساخت User
+    user = User.objects.create_user(
+        username=phone,
+        phone=phone,
+        person=person,
+        user_type=user_type,
+        roles=roles,
+        first_name=data['first_name'],
+        last_name=data['last_name'],
+        trial_used=True,
+        subscription_plan='free',
+        subscription_start=timezone.now(),
+        subscription_expiry=timezone.now() + timezone.timedelta(days=14),
+    )
+
+    # 8. ثبت لاگ امنیتی
+    AbuseLog.objects.create(
+        user=user, phone=phone,
+        device_id=request.data.get('device_id'),
+        ip_address=request.META.get('REMOTE_ADDR', '0.0.0.0'),
+        risk_score=0, action_taken='allowed',
+    )
+
+    # 9. کد معرف (فعلاً فقط ذخیره — منطق پاداش فاز ۲)
+    referral_code = data.get('referral_code', '').strip()
+    if referral_code:
+        request.session['pending_referral'] = referral_code
+
+    # 10. صدور JWT
+    from rest_framework_simplejwt.tokens import RefreshToken
+    refresh = RefreshToken.for_user(user)
+
+    response = Response({
+        'message': f'{person.first_name} عزیز خوش آمدی',
+        'access_token': str(refresh.access_token),
+        'user': UserSerializer(user).data,
+    }, status=status.HTTP_201_CREATED)
+    response.set_cookie(
+        'refresh_token', str(refresh),
+        max_age=3 * 24 * 60 * 60,
+        httponly=True, samesite='Lax', secure=False,
+    )
     return response

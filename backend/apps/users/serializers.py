@@ -117,3 +117,29 @@ class NotificationSerializer(serializers.ModelSerializer):
         model = models.Notification
         fields = ['id', 'notif_type', 'notif_type_display', 'title', 'message', 'link', 'icon', 'is_read', 'created_at', 'created_at_shamsi']
         read_only_fields = ['id', 'created_at']
+
+
+class CompleteProfileSerializer(serializers.Serializer):
+    """تکمیل پروفایل بعد از ثبت‌نام خودکار"""
+    national_id = serializers.CharField(max_length=10)
+    first_name = serializers.CharField(max_length=100)
+    last_name = serializers.CharField(max_length=100)
+    referral_code = serializers.CharField(max_length=10, required=False, allow_blank=True)
+    gender = serializers.ChoiceField(choices=['male', 'female', 'other'], required=False, allow_blank=True)
+    marital_status = serializers.ChoiceField(choices=['single', 'married'], required=False, allow_blank=True)
+    birth_date = serializers.DateField(required=False, allow_null=True)
+
+    def validate_national_id(self, value):
+        value = value.strip()
+        if not value.isdigit() or len(value) != 10:
+            raise serializers.ValidationError('کد ملی باید ۱۰ رقم باشد.')
+        # چک‌سام کد ملی
+        if value in ['0000000000', '1111111111', '2222222222', '3333333333',
+                     '4444444444', '5555555555', '6666666666', '7777777777',
+                     '8888888888', '9999999999']:
+            raise serializers.ValidationError('کد ملی نامعتبر است.')
+        check = int(value[9])
+        s = sum(int(value[i]) * (10 - i) for i in range(9)) % 11
+        if (s < 2 and check != s) or (s >= 2 and check != 11 - s):
+            raise serializers.ValidationError('کد ملی نامعتبر است.')
+        return value
