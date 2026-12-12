@@ -90,7 +90,9 @@ def test_verify_otp_normal_user(user_factory):
     assert response.status_code == 200
     data = response.json()
     assert 'access_token' in data
-    assert 'refresh_token' in data
+    # refresh_token الان توی httpOnly cookie هست، نه body
+    assert 'refresh_token' not in data
+    assert 'refresh_token' in response.cookies
 
 
 @pytest.mark.django_db

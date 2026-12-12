@@ -22,6 +22,8 @@ urlpatterns = [
     # Auth
     path('auth/request-otp/', views.request_otp, name='request-otp'),
     path('auth/verify-otp/', views.verify_otp, name='verify-otp'),
+    path('auth/refresh/', views.refresh_token_view, name='refresh-token'),
+    path('auth/logout/', views.logout_view, name='logout'),
     path('me/', views.me, name='me'),
 ]
 

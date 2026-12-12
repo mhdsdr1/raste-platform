@@ -147,12 +147,20 @@ def verify_otp(request):
     
     from .serializers import UserSerializer
     
-    return Response({
+    response = Response({
         'message': message,
         'access_token': str(refresh.access_token),
-        'refresh_token': str(refresh),
         'user': UserSerializer(user).data,
     })
+    response.set_cookie(
+        'refresh_token',
+        str(refresh),
+        max_age=3 * 24 * 60 * 60,
+        httponly=True,
+        samesite='Lax',
+        secure=False,  # production: True
+    )
+    return response
 
 
 @extend_schema(description='دریافت اطلاعات کاربر لاگین‌کرده')
@@ -443,3 +451,78 @@ def set_admin_permissions(request, user_id):
         'role': target.role,
         'admin_permissions': target.admin_permissions,
     })
+
+
+# ==================== Token Refresh / Logout ====================
+
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.exceptions import TokenError
+from django.conf import settings
+
+
+REFRESH_COOKIE_NAME = 'refresh_token'
+REFRESH_MAX_AGE = 3 * 24 * 60 * 60  # ۳ روز
+
+
+@extend_schema(description='تمدید access_token با refresh_token (cookie)')
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def refresh_token_view(request):
+    """خواندن refresh_token از httpOnly cookie و صدور access جدید"""
+    raw_refresh = request.COOKIES.get(REFRESH_COOKIE_NAME)
+    if not raw_refresh:
+        return Response({'error': 'نشست شما منقضی شده است.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    try:
+        refresh = RefreshToken(raw_refresh)
+        user = User.objects.filter(id=refresh['user_id']).first()
+        if not user or not user.is_active:
+            return Response({'error': 'کاربر معتبر نیست.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+        if user.is_currently_banned:
+            return Response(
+                {'error': 'حساب شما مسدود است.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        new_access = str(refresh.access_token)
+
+        # ROTATE_REFRESH_TOKENS=True → توکن جدید
+        new_refresh = str(refresh)
+        if settings.SIMPLE_JWT.get('ROTATE_REFRESH_TOKENS'):
+            try:
+                refresh.blacklist()
+            except Exception:
+                pass
+            new_refresh_obj = RefreshToken.for_user(user)
+            new_refresh = str(new_refresh_obj)
+
+        response = Response({'access_token': new_access})
+        response.set_cookie(
+            REFRESH_COOKIE_NAME,
+            new_refresh,
+            max_age=REFRESH_MAX_AGE,
+            httponly=True,
+            samesite='Lax',
+            secure=False,  # production: True
+        )
+        return response
+    except TokenError:
+        return Response({'error': 'نشست شما منقضی شده است.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+
+@extend_schema(description='خروج — پاک کردن cookie و blacklist توکن')
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def logout_view(request):
+    """خروج: پاک کردن refresh cookie + blacklist"""
+    raw_refresh = request.COOKIES.get(REFRESH_COOKIE_NAME)
+    if raw_refresh:
+        try:
+            RefreshToken(raw_refresh).blacklist()
+        except Exception:
+            pass
+
+    response = Response({'message': 'خروج موفق'})
+    response.delete_cookie(REFRESH_COOKIE_NAME)
+    return response
