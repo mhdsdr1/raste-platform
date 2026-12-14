@@ -1,9 +1,22 @@
 import api from './api';
 
 export const authService = {
-  requestOTP: (phone, purpose = 'register') =>
-    api.post('/users/auth/request-otp/', { phone, purpose }),
-  verifyOTP: (phone, code, purpose = 'register', userType = 'buyer') =>
-    api.post('/users/auth/verify-otp/', { phone, code, purpose, user_type: userType }),
+  requestOTP: (phone) =>
+    api.post('/users/auth/request-otp/', { phone, purpose: 'login' }),
+
+  verifyOTP: (phone, code) =>
+    api.post('/users/auth/verify-otp/', {
+      phone, code, purpose: 'login', user_type: 'buyer',
+    }),
+
+  completeProfile: (data, signupToken) =>
+    api.post('/users/auth/complete-profile/', data, {
+      headers: { Authorization: `Bearer ${signupToken}` },
+    }),
+
+  refresh: () => api.post('/users/auth/refresh/'),
+
+  logout: () => api.post('/users/auth/logout/'),
+
   getMe: () => api.get('/users/me/'),
 };
