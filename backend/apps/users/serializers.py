@@ -128,6 +128,7 @@ class CompleteProfileSerializer(serializers.Serializer):
     gender = serializers.ChoiceField(choices=['male', 'female', 'other'], required=False, allow_blank=True)
     marital_status = serializers.ChoiceField(choices=['single', 'married'], required=False, allow_blank=True)
     birth_date = serializers.DateField(required=False, allow_null=True)
+    city = serializers.CharField(max_length=100, required=False, allow_blank=True)
 
     def validate_national_id(self, value):
         value = value.strip()

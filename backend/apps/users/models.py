@@ -252,8 +252,18 @@ class OTPCode(models.Model):
     
     @classmethod
     def generate(cls, phone, purpose='register'):
+        # اگه یه OTP معتبر (کمتر از ۶۰ ثانیه پیش) هست، همون رو برگردون
+        recent = cls.objects.filter(
+            phone=phone, purpose=purpose, is_used=False,
+            expires_at__gt=timezone.now(),
+            created_at__gt=timezone.now() - timezone.timedelta(seconds=60),
+        ).order_by('-created_at').first()
+        if recent:
+            return recent
+
+        # باطل کردن OTPهای قبلی
         cls.objects.filter(phone=phone, purpose=purpose, is_used=False).update(is_used=True)
-        code = str(random.randint(1000, 9999))
+        code = str(random.randint(10000, 99999))
         expires_at = timezone.now() + timezone.timedelta(minutes=5)
         otp = cls.objects.create(phone=phone, code=code, purpose=purpose, expires_at=expires_at)
         return otp
@@ -596,6 +606,7 @@ class Person(models.Model):
         verbose_name='وضعیت تاهل'
     )
     birth_date = models.DateField(null=True, blank=True, verbose_name='تاریخ تولد')
+    city = models.CharField(max_length=100, blank=True, default='', verbose_name='شهر')
 
     is_active = models.BooleanField(default=True, verbose_name='فعال')
     deleted_at = models.DateTimeField(null=True, blank=True, verbose_name='تاریخ حذف')
@@ -624,3 +635,53 @@ class Person(models.Model):
     def has_user(self):
         """آیا این شخص حساب کاربری داره؟"""
         return hasattr(self, 'user') and self.user is not None
+
+
+class OTPAttempt(models.Model):
+    """ثبت تلاش‌های ناموفق OTP برای جلوگیری از brute-force"""
+    phone = models.CharField(max_length=15, db_index=True)
+    ip_address = models.CharField(max_length=45, blank=True, default='')
+    attempts = models.IntegerField(default=0)
+    last_attempt_at = models.DateTimeField(auto_now=True)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'تلاش OTP'
+        verbose_name_plural = 'تلاش‌های OTP'
+        indexes = [
+            models.Index(fields=['phone', '-last_attempt_at']),
+        ]
+
+    @classmethod
+    def check_and_record(cls, phone, ip_address='', max_attempts=5, lock_minutes=15):
+        """چک کن قفل نیست + ثبت تلاش. برگردون (is_locked, remaining)"""
+        from django.utils import timezone
+        from datetime import timedelta
+
+        obj, _ = cls.objects.get_or_create(phone=phone, defaults={'ip_address': ip_address})
+
+        # اگه قفل شده و هنوز منقضی نشده
+        if obj.locked_until and obj.locked_until > timezone.now():
+            remaining = int((obj.locked_until - timezone.now()).total_seconds() / 60)
+            return True, remaining
+
+        # اگه قفل منقضی شده، ریست کن
+        if obj.locked_until and obj.locked_until <= timezone.now():
+            obj.attempts = 0
+            obj.locked_until = None
+
+        obj.attempts += 1
+        obj.ip_address = ip_address or obj.ip_address
+
+        if obj.attempts >= max_attempts:
+            obj.locked_until = timezone.now() + timedelta(minutes=lock_minutes)
+            obj.save()
+            return True, lock_minutes
+
+        obj.save()
+        return False, max_attempts - obj.attempts
+
+    @classmethod
+    def reset(cls, phone):
+        """بعد از موفقیت، ریست کن"""
+        cls.objects.filter(phone=phone).update(attempts=0, locked_until=None)

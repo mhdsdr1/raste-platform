@@ -44,9 +44,6 @@ def request_otp(request):
     if purpose == 'register' and User.objects.filter(phone=phone).exists():
         return Response({'error': 'این شماره قبلاً ثبت‌نام کرده است.'}, status=status.HTTP_409_CONFLICT)
     
-    if purpose == 'login' and not User.objects.filter(phone=phone).exists():
-        return Response({'error': 'کاربری با این شماره یافت نشد.'}, status=status.HTTP_404_NOT_FOUND)
-    
     otp = OTPCode.generate(phone, purpose)
     
     return Response({
@@ -68,6 +65,16 @@ def verify_otp(request):
     purpose = serializer.validated_data['purpose']
     user_type = serializer.validated_data['user_type']
     
+    # چک brute-force
+    from .models import OTPAttempt
+    ip = request.META.get('REMOTE_ADDR', '0.0.0.0')
+    is_locked, info = OTPAttempt.check_and_record(phone, ip)
+    if is_locked:
+        return Response(
+            {'error': f'تعداد تلاش‌های ناموفق زیاد است. لطفاً {info} دقیقه دیگر تلاش کنید.'},
+            status=status.HTTP_429_TOO_MANY_REQUESTS
+        )
+    
     try:
         otp = OTPCode.objects.filter(
             phone=phone, purpose=purpose, is_used=False, expires_at__gt=timezone.now()
@@ -81,6 +88,9 @@ def verify_otp(request):
     otp.is_used = True
     otp.save()
     
+    # موفقیت → ریست تلاش‌ها
+    OTPAttempt.reset(phone)
+    
     # ===== purpose='login' (جریان جدید) =====
     if purpose == 'login':
         try:
@@ -91,7 +101,7 @@ def verify_otp(request):
             from datetime import timedelta as _td
 
             signup_token = AccessToken()
-            signup_token.set_exp(lifetime=_td(minutes=15))
+            signup_token.set_exp(lifetime=_td(minutes=30))
             signup_token['phone'] = phone
             signup_token['purpose'] = 'signup'
             signup_token['user_type'] = user_type
@@ -578,6 +588,7 @@ def complete_profile(request):
         gender=data.get('gender', '') or '',
         marital_status=data.get('marital_status', '') or '',
         birth_date=data.get('birth_date'),
+        city=data.get('city', '') or '',
     )
 
     # 6. نقش‌ها
