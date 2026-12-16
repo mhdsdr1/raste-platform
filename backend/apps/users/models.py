@@ -21,6 +21,31 @@ class User(AbstractUser):
     # نقش‌های چندگانه (buyer, seller, courier, service_provider)
     ROLE_KEYS = ['buyer', 'seller', 'courier', 'service_provider']
     roles = models.JSONField(default=list, blank=True, verbose_name='نقش‌ها')
+
+    # ===== سیستم معرفی =====
+    referral_code = models.CharField(
+        max_length=10, blank=True, default='', db_index=True,
+        verbose_name='کد معرف (کد ملی)'
+    )
+    is_featured_referrer = models.BooleanField(
+        default=False, verbose_name='معرف ویژه'
+    )
+    featured_until = models.DateTimeField(
+        null=True, blank=True, verbose_name='ویژه تا تاریخ'
+    )
+    has_used_referral = models.BooleanField(
+        default=False, verbose_name='از کد معرف استفاده کرده؟'
+    )
+    referred_by = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='referrals',
+        verbose_name='معرف'
+    )
+    has_used_first_discount = models.BooleanField(
+        default=False, verbose_name='تخفیف ۱۰٪ اولین خرید استفاده شده؟'
+    )
     
     PREFERRED_CONTACT_CHOICES = [
         ('sms', 'پیامک'),
@@ -252,15 +277,6 @@ class OTPCode(models.Model):
     
     @classmethod
     def generate(cls, phone, purpose='register'):
-        # اگه یه OTP معتبر (کمتر از ۶۰ ثانیه پیش) هست، همون رو برگردون
-        recent = cls.objects.filter(
-            phone=phone, purpose=purpose, is_used=False,
-            expires_at__gt=timezone.now(),
-            created_at__gt=timezone.now() - timezone.timedelta(seconds=60),
-        ).order_by('-created_at').first()
-        if recent:
-            return recent
-
         # باطل کردن OTPهای قبلی
         cls.objects.filter(phone=phone, purpose=purpose, is_used=False).update(is_used=True)
         code = str(random.randint(10000, 99999))
@@ -277,6 +293,10 @@ class Wallet(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='wallet', verbose_name='کاربر')
     balance = models.DecimalField(max_digits=12, decimal_places=0, default=0, verbose_name='موجودی (تومان)')
     frozen_balance = models.DecimalField(max_digits=12, decimal_places=0, default=0, verbose_name='موجودی مسدود (تومان)')
+    panel_credit = models.DecimalField(
+        max_digits=12, decimal_places=0, default=0,
+        verbose_name='اعتبار شارژ پنل (تومان)'
+    )
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -685,3 +705,54 @@ class OTPAttempt(models.Model):
     def reset(cls, phone):
         """بعد از موفقیت، ریست کن"""
         cls.objects.filter(phone=phone).update(attempts=0, locked_until=None)
+
+
+class Referral(models.Model):
+    """
+    تاریخچه معرفی — هر کاربر جدید که با کد معرف ثبت‌نام کرده.
+    """
+    referrer = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='referrals_made',
+        verbose_name='معرف'
+    )
+    referred = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name='referral',
+        verbose_name='کاربر معرفی‌شده'
+    )
+    referred_national_id = models.CharField(
+        max_length=10, unique=True,
+        verbose_name='کد ملی کاربر معرفی‌شده'
+    )
+
+    reward_amount = models.IntegerField(
+        default=0, verbose_name='مبلغ پاداش (تومان)'
+    )
+    is_paid = models.BooleanField(
+        default=False, verbose_name='آیا خرید کرده؟'
+    )
+    paid_at = models.DateTimeField(
+        null=True, blank=True, verbose_name='تاریخ خرید'
+    )
+    reward_month = models.CharField(
+        max_length=7, blank=True, default='',
+        verbose_name='ماه شمسی پاداش (مثل 1403-08)'
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'معرفی'
+        verbose_name_plural = 'معرفی‌ها'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['referrer', '-created_at']),
+            models.Index(fields=['reward_month']),
+            models.Index(fields=['is_paid']),
+        ]
+
+    def __str__(self):
+        return f'{self.referrer.phone} → {self.referred.phone}'

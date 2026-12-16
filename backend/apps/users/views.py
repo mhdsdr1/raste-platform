@@ -44,6 +44,21 @@ def request_otp(request):
     if purpose == 'register' and User.objects.filter(phone=phone).exists():
         return Response({'error': 'این شماره قبلاً ثبت‌نام کرده است.'}, status=status.HTTP_409_CONFLICT)
     
+    # Rate limit: جلوگیری از ارسال پشت‌سرهم OTP (۶۰ ثانیه)
+    recent_otp = OTPCode.objects.filter(
+        phone=phone, purpose=purpose,
+        created_at__gt=timezone.now() - timezone.timedelta(seconds=60),
+    ).order_by('-created_at').first()
+    if recent_otp and recent_otp.expires_at > timezone.now():
+        remaining = int((recent_otp.created_at + timezone.timedelta(seconds=60) - timezone.now()).total_seconds())
+        return Response(
+            {
+                'error': f'لطفاً {max(remaining, 1)} ثانیه دیگر تلاش کنید.',
+                'retry_after': max(remaining, 1),
+            },
+            status=status.HTTP_429_TOO_MANY_REQUESTS
+        )
+    
     otp = OTPCode.generate(phone, purpose)
     
     return Response({
@@ -621,10 +636,21 @@ def complete_profile(request):
         risk_score=0, action_taken='allowed',
     )
 
-    # 9. کد معرف (فعلاً فقط ذخیره — منطق پاداش فاز ۲)
+    # 9. کد معرف: ست کردن referred_by + ساخت Referral
     referral_code = data.get('referral_code', '').strip()
     if referral_code:
-        request.session['pending_referral'] = referral_code
+        from apps.users.models import Referral
+        referrer = User.objects.filter(referral_code=referral_code).first()
+        if referrer:
+            user.referred_by = referrer
+            user.has_used_referral = True
+            user.save(update_fields=['referred_by', 'has_used_referral'])
+            Referral.objects.create(
+                referrer=referrer,
+                referred=user,
+                referred_national_id=person.national_id,
+                is_paid=False,
+            )
 
     # 10. صدور JWT
     from rest_framework_simplejwt.tokens import RefreshToken
@@ -641,3 +667,45 @@ def complete_profile(request):
         httponly=True, samesite='Lax', secure=False,
     )
     return response
+
+
+# ==================== Check Referral ====================
+
+@extend_schema(description='اعتبارسنجی کد معرف (کد ملی معرف فعال)')
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def check_referral(request):
+    """چک کن کد ملی معرف معتبره: Person وجود داره + User وصل شده + referral_code فعاله"""
+    from apps.users.models import Person
+
+    national_id = (request.data.get('national_id') or '').strip()
+
+    if not national_id or len(national_id) != 10 or not national_id.isdigit():
+        return Response({'valid': False, 'error': 'کد ملی باید ۱۰ رقم باشد.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    # چک‌سام
+    if national_id in ['0000000000', '1111111111', '2222222222', '3333333333',
+                       '4444444444', '5555555555', '6666666666', '7777777777',
+                       '8888888888', '9999999999']:
+        return Response({'valid': False, 'error': 'کد ملی نامعتبر است.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    check = int(national_id[9])
+    s = sum(int(national_id[i]) * (10 - i) for i in range(9)) % 11
+    if (s < 2 and check != s) or (s >= 2 and check != 11 - s):
+        return Response({'valid': False, 'error': 'کد ملی نامعتبر است.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Person با این کد ملی
+    person = Person.objects.filter(national_id=national_id).first()
+    if not person:
+        return Response({'valid': False, 'error': 'این کد ملی در سایت ثبت نشده است.'}, status=status.HTTP_404_NOT_FOUND)
+
+    # User وصل شده + referral_code فعال (یعنی پنل خریده)
+    user = User.objects.filter(person=person, referral_code=national_id).first()
+    if not user:
+        return Response({'valid': False, 'error': 'این شخص هنوز پنل نخریده و کد معرفش فعال نیست.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    return Response({
+        'valid': True,
+        'message': f'{person.first_name} {person.last_name} به عنوان معرف تأیید شد.',
+        'referrer_name': f'{person.first_name} {person.last_name}',
+    })

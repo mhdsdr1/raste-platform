@@ -19,4 +19,7 @@ export const authService = {
   logout: () => api.post('/users/auth/logout/'),
 
   getMe: () => api.get('/users/me/'),
+
+  checkReferral: (nationalId) =>
+    api.post('/users/auth/check-referral/', { national_id: nationalId }),
 };

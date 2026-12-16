@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -34,9 +34,12 @@ export default function AuthPage() {
 
   // کد معرف
   const [hasReferral, setHasReferral] = useState(null); // null | true | false
+  const [referralError, setReferralError] = useState('');
+  const [checkingReferral, setCheckingReferral] = useState(false);
   const [referralCode, setReferralCode] = useState('');
 
   // پروفایل
+  const [countdown, setCountdown] = useState(0);
   const [showBirthCalendar, setShowBirthCalendar] = useState(false);
   const [birthShamsi, setBirthShamsi] = useState('');
   const [profile, setProfile] = useState({
@@ -51,6 +54,27 @@ export default function AuthPage() {
 
   const navigate = useNavigate();
   const { login, completeProfile } = useAuthStore();
+  const verifyTimeout = useRef(null);
+
+  // شمارنده معکوس (۵ دقیقه = ۳۰۰ ثانیه)
+  useEffect(() => {
+    if (step !== 'code') { setCountdown(0); return; }
+    setCountdown(180);
+    const timer = setInterval(() => {
+      setCountdown((c) => {
+        if (c <= 1) { clearInterval(timer); return 0; }
+        return c - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [step]);
+
+  // فرمت mm:ss
+  const formatCountdown = (sec) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
   // ===== مرحله ۱: ارسال OTP =====
   const handleSendOTP = async () => {
@@ -72,15 +96,13 @@ export default function AuthPage() {
   };
 
   // ===== مرحله ۲: تأیید OTP =====
-  const handleVerify = async () => {
+  const handleVerify = async (codeToVerify) => {
     if (loading) return;
-    if (code.length < 5) {
-      toast.error('کد را کامل وارد کنید');
-      return;
-    }
+    const codeVal = codeToVerify || code;
+    if (codeVal.length < 5) return;
     setLoading(true);
     try {
-      const result = await login(phone, code);
+      const result = await login(phone, codeVal);
       if (result.is_new_user) {
         setSignupToken(result.signup_token);
         setStep('referral');
@@ -90,6 +112,7 @@ export default function AuthPage() {
       }
     } catch (error) {
       toast.error(error.response?.data?.error || 'کد اشتباه است');
+      setCode('');
     } finally {
       setLoading(false);
     }
@@ -105,8 +128,29 @@ export default function AuthPage() {
     }
   };
 
-  const handleReferralSubmit = () => {
-    setStep('profile');
+  const handleReferralSubmit = async () => {
+    setReferralError('');
+    if (hasReferral === false) {
+      setStep('profile');
+      return;
+    }
+    if (referralCode.length !== 10) {
+      setReferralError('کد ملی باید ۱۰ رقم باشد');
+      return;
+    }
+    setCheckingReferral(true);
+    try {
+      const res = await authService.checkReferral(referralCode);
+      if (res.data.valid) {
+        setStep('profile');
+      } else {
+        setReferralError(res.data.error || 'کد معرف نامعتبر است');
+      }
+    } catch (err) {
+      setReferralError(err.response?.data?.error || 'کد معرف نامعتبر است');
+    } finally {
+      setCheckingReferral(false);
+    }
   };
 
   // ===== مرحله ۴: تکمیل پروفایل =====
@@ -124,6 +168,7 @@ export default function AuthPage() {
     try {
       const data = {
         ...profile,
+        birth_date: profile.birth_date || null,
         referral_code: hasReferral ? referralCode : '',
       };
       const result = await completeProfile(data, signupToken);
@@ -141,10 +186,6 @@ export default function AuthPage() {
     if (step === 'phone') {
       return (
         <motion.div {...fadeIn}>
-          <h2 className="text-lg font-bold text-center mb-2 text-gray-700 leading-relaxed">
-            با شماره همراهی که متعلق به کد ملی شماست وارد شوید
-          </h2>
-
           <div className="mb-6">
             <label className="block text-sm text-gray-600 mb-2 font-medium">شماره همراه</label>
             <div className="relative">
@@ -153,11 +194,15 @@ export default function AuthPage() {
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                onKeyDown={(e) => { if (e.key === 'Enter') handleSendOTP(); }}
                 placeholder="۰۹۱۲۳۴۵۶۷۸۹"
                 className="input-field pr-12 text-center text-lg tracking-widest font-mono"
                 dir="ltr"
               />
             </div>
+            <p className="text-[11px] text-gray-400 mt-2 text-center leading-relaxed">
+              با شماره همراهی که متعلق به کد ملی شماست وارد شوید
+            </p>
           </div>
 
           <button
@@ -191,41 +236,53 @@ export default function AuthPage() {
             <p className="text-lg font-bold text-gray-700" dir="ltr">{phone}</p>
           </div>
 
-          <div className="mb-6">
+          <div className="mb-4">
             <label className="block text-sm text-gray-600 mb-2 font-medium">کد تأیید ۵ رقمی</label>
             <div className="relative">
               <KeyRound className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
               <input
                 type="text"
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/\D/g, '').slice(0, 5);
+                  setCode(v);
+                  if (v.length === 5) {
+                    clearTimeout(verifyTimeout.current);
+                    verifyTimeout.current = setTimeout(() => handleVerify(v), 100);
+                  }
+                }}
                 placeholder="-----"
-                className="input-field pr-12 text-center text-2xl tracking-[0.5em] font-mono"
+                className={`input-field pr-12 text-center text-2xl tracking-[0.5em] font-mono ${
+                  loading ? 'opacity-60' : ''
+                }`}
                 dir="ltr"
                 autoFocus
+                disabled={loading}
               />
+            </div>
+
+            {/* شمارنده + اصلاح شماره — سمت راست */}
+            <div className="flex items-center justify-between mt-2 px-1">
+              <span className="text-[11px] font-mono text-gray-500">
+                {formatCountdown(countdown)}
+              </span>
+              <button
+                type="button"
+                onClick={() => { setStep('phone'); setCode(''); setCountdown(0); }}
+                className="text-[11px] text-pink-600 hover:text-pink-700 flex items-center gap-1"
+              >
+                <ArrowLeft size={12} />
+                اصلاح شماره
+              </button>
             </div>
           </div>
 
-          <button
-            onClick={handleVerify}
-            disabled={loading}
-            className="btn-primary w-full flex items-center justify-center gap-2 mb-4"
-          >
-            {loading ? (
-              <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-            ) : (
-              '✅ تأیید و ادامه'
-            )}
-          </button>
-
-          <button
-            onClick={() => { setStep('phone'); setCode(''); }}
-            className="btn-secondary w-full flex items-center justify-center gap-2"
-          >
-            <ArrowLeft size={18} />
-            اصلاح شماره
-          </button>
+          {loading && (
+            <div className="flex items-center justify-center gap-2 text-sm text-gray-500 py-2">
+              <div className="w-4 h-4 border-2 border-pink-300 border-t-pink-600 rounded-full animate-spin" />
+              در حال بررسی کد...
+            </div>
+          )}
         </motion.div>
       );
     }
@@ -234,59 +291,48 @@ export default function AuthPage() {
     if (step === 'referral') {
       return (
         <motion.div {...fadeIn}>
-          <h2 className="text-xl font-bold text-center mb-2">کد معرف دارید؟</h2>
+          <h2 className="text-xl font-bold text-center mb-2">کد معرف</h2>
           <p className="text-center text-gray-500 text-sm mb-6">
-            اگر توسط یکی از دوستان معرفی شده‌اید، کد معرف او را وارد کنید
+            در صورت ورود کد معرف معتبر، از ۱۰٪ تخفیف خرید پنل بهره‌مند شوید
           </p>
 
-          <div className="grid grid-cols-2 gap-3 mb-6">
-            <button
-              onClick={() => handleReferralChoice(true)}
-              className={`p-4 rounded-xl font-bold transition-all ${
-                hasReferral === true
-                  ? 'bg-primary-100 text-primary-700 border-2 border-primary-500'
-                  : 'bg-gray-50 text-gray-600 border-2 border-transparent hover:bg-gray-100'
-              }`}
-            >
-              ✅ دارم
-            </button>
-            <button
-              onClick={() => handleReferralChoice(false)}
-              className={`p-4 rounded-xl font-bold transition-all ${
-                hasReferral === false
-                  ? 'bg-primary-100 text-primary-700 border-2 border-primary-500'
-                  : 'bg-gray-50 text-gray-600 border-2 border-transparent hover:bg-gray-100'
-              }`}
-            >
-              ❌ ندارم
-            </button>
+          <div className="mb-4">
+            <div className="relative">
+              <CreditCard className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+              <input
+                type="text"
+                value={referralCode}
+                onChange={(e) => setReferralCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                placeholder="کد ملی معرف"
+                className="input-field pr-12 text-center font-mono"
+                dir="ltr"
+              />
+            </div>
           </div>
 
-          {hasReferral === true && (
-            <motion.div {...fadeIn}>
-              <div className="mb-4">
-                <label className="block text-sm text-gray-600 mb-2 font-medium">کد معرف</label>
-                <div className="relative">
-                  <CreditCard className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
-                  <input
-                    type="text"
-                    value={referralCode}
-                    onChange={(e) => setReferralCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                    placeholder="کد ملی معرف"
-                    className="input-field pr-12 text-center font-mono"
-                    dir="ltr"
-                  />
-                </div>
-              </div>
-              <button
-                onClick={handleReferralSubmit}
-                disabled={referralCode.length !== 10}
-                className="btn-primary w-full"
-              >
-                ادامه
-              </button>
-            </motion.div>
-          )}
+          <button
+            onClick={handleReferralSubmit}
+            disabled={hasReferral !== false && referralCode.length !== 10}
+            className="btn-primary w-full mb-4"
+          >
+            ادامه
+          </button>
+
+          <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
+            <input
+              type="checkbox"
+              id="no-referral"
+              checked={hasReferral === false}
+              onChange={(e) => {
+                setHasReferral(e.target.checked ? false : null);
+                if (e.target.checked) setReferralCode('');
+              }}
+              className="w-4 h-4 accent-pink-600"
+            />
+            <label htmlFor="no-referral" className="cursor-pointer">
+              کد معرف ندارم
+            </label>
+          </div>
         </motion.div>
       );
     }
