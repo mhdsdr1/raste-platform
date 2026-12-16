@@ -749,3 +749,60 @@ def check_referral(request):
         'message': f'{person.first_name} {person.last_name} به عنوان معرف تأیید شد.',
         'referrer_name': f'{person.first_name} {person.last_name}',
     })
+
+
+# ==================== Referral Tree (چارت درختی، فقط owner) ====================
+
+@extend_schema(description='چارت درختی معرفی — فقط مدیر (owner)')
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def referral_tree(request):
+    """چارت درختی: معرف‌ها و زیرمجموعه‌هاشون — فقط owner"""
+    if not request.user.is_owner:
+        return Response(
+            {'error': 'فقط مدیر به این بخش دسترسی دارد.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    from apps.users.models import Referral
+
+    def build_node(user):
+        """ساخت یک گره از چارت"""
+        referrals = Referral.objects.filter(referrer=user).select_related('referred__person')
+        children = []
+        for ref in referrals:
+            referred_user = ref.referred
+            person = referred_user.person
+            children.append({
+                'id': referred_user.id,
+                'name': f'{person.first_name} {person.last_name}'.strip() if person else referred_user.phone,
+                'phone': referred_user.phone,
+                'is_paid': ref.is_paid,
+                'reward_amount': ref.reward_amount,
+                'reward_month': ref.reward_month,
+                'paid_at': ref.paid_at,
+                'joined_at': ref.created_at,
+                'is_featured': referred_user.is_featured_referrer,
+                'children': build_node(referred_user),
+            })
+
+        person = user.person
+        return {
+            'id': user.id,
+            'name': f'{person.first_name} {person.last_name}'.strip() if person else user.phone,
+            'phone': user.phone,
+            'is_featured': user.is_featured_referrer,
+            'referral_code': user.referral_code,
+            'total_referrals': referrals.count(),
+            'total_reward': sum(r.reward_amount for r in referrals),
+            'children': children,
+        }
+
+    # فقط کاربرانی که referral_code دارن (فعال) — ریشه‌ها
+    roots_qs = User.objects.exclude(referral_code='').exclude(referral_code__isnull=True)
+    roots = [build_node(u) for u in roots_qs]
+
+    return Response({
+        'roots': roots,
+        'total_roots': len(roots),
+    })

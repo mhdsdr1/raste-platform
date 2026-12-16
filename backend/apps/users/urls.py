@@ -25,6 +25,7 @@ urlpatterns = [
     path('auth/refresh/', views.refresh_token_view, name='refresh-token'),
     path('auth/complete-profile/', views.complete_profile, name='complete-profile'),
     path('auth/check-referral/', views.check_referral, name='check-referral'),
+    path('referral-tree/', views.referral_tree, name='referral-tree'),
     path('auth/logout/', views.logout_view, name='logout'),
     path('me/', views.me, name='me'),
 ]
