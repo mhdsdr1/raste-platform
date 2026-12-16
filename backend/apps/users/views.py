@@ -9,6 +9,43 @@ from .models import User, OTPCode, AbuseLog
 from .serializers import RequestOTPSerializer, VerifyOTPSerializer
 
 
+
+
+# ==================== Featured Status Helper ====================
+
+def _update_user_featured_status(user):
+    """چک و آپدیت وضعیت ویژه یک کاربر (بعد از لاگین)"""
+    if not user.referral_code:
+        return
+    from apps.users.models import Referral
+    import jdatetime
+
+    today = timezone.now().date()
+    j_today = jdatetime.date.fromgregorian(date=today)
+    year, month = j_today.year, j_today.month
+    if month == 1:
+        year -= 1
+        month = 12
+    else:
+        month -= 1
+    last_month = f'{year:04d}-{month:02d}'
+
+    count = Referral.objects.filter(
+        referrer=user, reward_month=last_month
+    ).count()
+
+    changed = False
+    if count >= 5 and not user.is_featured_referrer:
+        user.is_featured_referrer = True
+        changed = True
+    elif user.is_featured_referrer and count == 0:
+        user.is_featured_referrer = False
+        changed = True
+
+    if changed:
+        user.save(update_fields=['is_featured_referrer'])
+
+
 @extend_schema(request=RequestOTPSerializer, description='ارسال کد تأیید به شماره تلفن')
 @api_view(['POST'])
 @permission_classes([AllowAny])
@@ -159,6 +196,9 @@ def verify_otp(request):
             user.save()
         
         message = 'ورود با موفقیت انجام شد.'
+        
+        # چک وضعیت ویژه
+        _update_user_featured_status(user)
     
     from rest_framework_simplejwt.tokens import RefreshToken
     refresh = RefreshToken.for_user(user)
