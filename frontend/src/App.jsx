@@ -6,6 +6,7 @@ import NotificationSystem from './components/NotificationSystem';
 const HomePage = lazy(() => import('./pages/Home/HomePage.jsx'));
 const AuthPage = lazy(() => import('./pages/Auth/AuthPage.jsx'));
 const ReferralTreePage = lazy(() => import('./pages/Admin/ReferralTreePage.jsx'));
+const WalletPage = lazy(() => import('./pages/WalletPage.jsx'));
 const MarketplacePage = lazy(() => import('./pages/Marketplace/MarketplacePage.jsx'));
 const ProductPage = lazy(() => import('./pages/Product/ProductPage.jsx'));
 const CheckoutPage = lazy(() => import('./pages/Checkout/CheckoutPage.jsx'));
@@ -69,6 +70,7 @@ export default function App() {
         <Route path="/admin/appeals" element={<AppealsPage />} />
         <Route path="/admin/control" element={<ControlCenterPage />} />
         <Route path="/admin/referral-tree" element={<ReferralTreePage />} />
+        <Route path="/wallet" element={<WalletPage />} />
         <Route path="/my-reports" element={<MyReportsPage />} />
         <Route path="/admin/settings" element={<SettingsPage />} />
         <Route path="/seller/analytics" element={<AnalyticsPage />} />

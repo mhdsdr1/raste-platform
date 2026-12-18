@@ -31,7 +31,7 @@ class WalletSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = models.Wallet
-        fields = ['id', 'user', 'user_phone', 'balance', 'frozen_balance', 'available_balance']
+        fields = ['id', 'user', 'user_phone', 'balance', 'frozen_balance', 'available_balance', 'panel_credit']
 
 
 class WalletTransactionSerializer(serializers.ModelSerializer):

@@ -19,6 +19,7 @@ urlpatterns = [
     path('favorites/', views.favorite_list, name='favorites'),
     path('favorites/<int:product_id>/', views.favorite_delete, name='favorite-delete'),
     path('wallet/', views.wallet_info, name='wallet-info'),
+    path('panel-credit/', views.panel_credit_info, name='panel-credit'),
 
     # Auth
     path('auth/request-otp/', views.request_otp, name='request-otp'),

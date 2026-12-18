@@ -11,6 +11,37 @@ from .serializers import RequestOTPSerializer, VerifyOTPSerializer
 
 
 
+
+
+# ==================== Panel Credit Helper ====================
+
+def _get_panel_credit_info(user):
+    """اطلاعات اعتبار شارژ پنل: کل، سقف ماهانه، قابل برداشت، مازاد"""
+    from .models import Wallet
+    wallet, _ = Wallet.objects.get_or_create(user=user)
+    total = int(wallet.panel_credit or 0)
+
+    # سقف ماهانه بر اساس وضعیت
+    if user.is_featured_referrer:
+        # اولین ماه ویژه: featured_until > now (تازه ویژه شده)
+        cap = 300000  # پیش‌فرض (ماه‌های بعد)
+        if user.featured_until and user.featured_until > timezone.now():
+            cap = 500000
+    else:
+        cap = 300000
+
+    available = min(total, cap)
+    surplus = max(0, total - cap)
+
+    return {
+        'panel_credit': total,
+        'monthly_cap': cap,
+        'available_this_month': available,
+        'surplus': surplus,
+        'is_featured': user.is_featured_referrer,
+    }
+
+
 # ==================== Featured Status Helper ====================
 
 def _update_user_featured_status(user):
@@ -857,3 +888,13 @@ def impersonate_user(request, user_id):
         httponly=True, samesite='Lax', secure=False,
     )
     return response
+
+
+# ==================== Panel Credit (اطلاعات اعتبار شارژ پنل) ====================
+
+@extend_schema(description='اطلاعات اعتبار شارژ پنل (کل، سقف، قابل برداشت، مازاد)')
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def panel_credit_info(request):
+    """اطلاعات کامل اعتبار شارژ پنل"""
+    return Response(_get_panel_credit_info(request.user))
