@@ -677,20 +677,32 @@ def complete_profile(request):
     )
 
     # 9. کد معرف: ست کردن referred_by + ساخت Referral
+    from apps.users.models import Referral
     referral_code = data.get('referral_code', '').strip()
+    referrer = None
+    has_referral = False
+
     if referral_code:
-        from apps.users.models import Referral
         referrer = User.objects.filter(referral_code=referral_code).first()
         if referrer:
-            user.referred_by = referrer
-            user.has_used_referral = True
-            user.save(update_fields=['referred_by', 'has_used_referral'])
-            Referral.objects.create(
-                referrer=referrer,
-                referred=user,
-                referred_national_id=person.national_id,
-                is_paid=False,
-            )
+            has_referral = True
+
+    # اگه کد معرف نداشت یا نامعتبر بود → به owner متصل کن
+    if not referrer:
+        referrer = User.objects.filter(role='owner').first()
+        if not referrer:
+            referrer = User.objects.filter(is_superuser=True).first()
+
+    if referrer:
+        user.referred_by = referrer
+        user.has_used_referral = has_referral
+        user.save(update_fields=['referred_by', 'has_used_referral'])
+        Referral.objects.create(
+            referrer=referrer,
+            referred=user,
+            referred_national_id=person.national_id,
+            is_paid=False,
+        )
 
     # 10. صدور JWT
     from rest_framework_simplejwt.tokens import RefreshToken
@@ -767,42 +779,81 @@ def referral_tree(request):
     from apps.users.models import Referral
 
     def build_node(user):
-        """ساخت یک گره از چارت"""
+        """ساخت یک گره از چارت (بازگشتی)"""
         referrals = Referral.objects.filter(referrer=user).select_related('referred__person')
         children = []
         for ref in referrals:
-            referred_user = ref.referred
-            person = referred_user.person
-            children.append({
-                'id': referred_user.id,
-                'name': f'{person.first_name} {person.last_name}'.strip() if person else referred_user.phone,
-                'phone': referred_user.phone,
-                'is_paid': ref.is_paid,
-                'reward_amount': ref.reward_amount,
-                'reward_month': ref.reward_month,
-                'paid_at': ref.paid_at,
-                'joined_at': ref.created_at,
-                'is_featured': referred_user.is_featured_referrer,
-                'children': build_node(referred_user),
-            })
+            child_node = build_node(ref.referred)
+            child_node['is_paid'] = ref.is_paid
+            child_node['reward_amount'] = ref.reward_amount
+            child_node['reward_month'] = ref.reward_month
+            child_node['paid_at'] = ref.paid_at
+            child_node['joined_at'] = ref.created_at
+            children.append(child_node)
 
         person = user.person
         return {
             'id': user.id,
             'name': f'{person.first_name} {person.last_name}'.strip() if person else user.phone,
             'phone': user.phone,
+            'national_id': person.national_id if person else '',
+            'gender': person.gender if person else '',
+            'marital_status': person.marital_status if person else '',
+            'birth_date': person.birth_date.isoformat() if person and person.birth_date else None,
+            'city': person.city if person else '',
             'is_featured': user.is_featured_referrer,
             'referral_code': user.referral_code,
             'total_referrals': referrals.count(),
             'total_reward': sum(r.reward_amount for r in referrals),
+            'joined_at': user.created_at.isoformat() if user.created_at else None,
             'children': children,
         }
 
-    # فقط کاربرانی که referral_code دارن (فعال) — ریشه‌ها
-    roots_qs = User.objects.exclude(referral_code='').exclude(referral_code__isnull=True)
+    # ریشه‌ها: همه‌ی کسایی که معرفی کردن (شامل owner)
+    roots_qs = User.objects.filter(referrals_made__isnull=False).distinct()
     roots = [build_node(u) for u in roots_qs]
 
     return Response({
         'roots': roots,
         'total_roots': len(roots),
     })
+
+
+# ==================== Impersonate (ورود به داشبورد کاربر) ====================
+
+@extend_schema(description='ورود به داشبورد کاربر (فقط owner)')
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def impersonate_user(request, user_id):
+    """owner می‌تونه به‌عنوان هر کاربری وارد بشه"""
+    if not request.user.is_owner:
+        return Response(
+            {'error': 'فقط مدیر می‌تواند به داشبورد کاربران وارد شود.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    try:
+        target = User.objects.get(id=user_id)
+    except User.DoesNotExist:
+        return Response({'error': 'کاربر یافت نشد.'}, status=status.HTTP_404_NOT_FOUND)
+
+    if target.id == request.user.id:
+        return Response({'error': 'نمی‌توانید به داشبورد خودتان وارد شوید.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    from rest_framework_simplejwt.tokens import RefreshToken
+    refresh = RefreshToken.for_user(target)
+    refresh['impersonated_by'] = request.user.id
+
+    from .serializers import UserSerializer
+    response = Response({
+        'message': f'ورود به داشبورد {target.phone}',
+        'access_token': str(refresh.access_token),
+        'user': UserSerializer(target).data,
+        'impersonated_by': request.user.id,
+    })
+    response.set_cookie(
+        'refresh_token', str(refresh),
+        max_age=3 * 24 * 60 * 60,
+        httponly=True, samesite='Lax', secure=False,
+    )
+    return response

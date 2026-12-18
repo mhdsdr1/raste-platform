@@ -58,8 +58,9 @@ def test_complete_profile_with_referral(user_factory):
 
 
 @pytest.mark.django_db
-def test_complete_profile_without_referral(user_factory):
-    """کاربر جدید بدون کد معرف → referred_by None"""
+def test_complete_profile_without_referral(user_factory, owner_factory):
+    """کاربر جدید بدون کد معرف → referred_by = owner"""
+    owner = owner_factory()
     phone = '09129999912'
     signup_token = _verify_new_user(phone)
 
@@ -77,14 +78,15 @@ def test_complete_profile_without_referral(user_factory):
     assert response.status_code == 201
 
     user = User.objects.get(phone=phone)
-    assert user.referred_by is None
+    assert user.referred_by == owner
     assert user.has_used_referral is False
-    assert Referral.objects.count() == 0
+    assert Referral.objects.filter(referrer=owner, referred=user).exists()
 
 
 @pytest.mark.django_db
-def test_complete_profile_invalid_referral(user_factory):
-    """کد معرف نامعتبر (شخص وجود نداره) → بدون Referral"""
+def test_complete_profile_invalid_referral(user_factory, owner_factory):
+    """کد معرف نامعتبر → به owner وصل می‌شه"""
+    owner = owner_factory()
     phone = '09129999913'
     signup_token = _verify_new_user(phone)
 
@@ -103,5 +105,6 @@ def test_complete_profile_invalid_referral(user_factory):
     assert response.status_code == 201
 
     user = User.objects.get(phone=phone)
-    assert user.referred_by is None
-    assert Referral.objects.count() == 0
+    assert user.referred_by == owner
+    assert user.has_used_referral is False
+    assert Referral.objects.filter(referrer=owner, referred=user).exists()

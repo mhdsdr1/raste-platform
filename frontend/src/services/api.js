@@ -12,7 +12,9 @@ api.interceptors.request.use((config) => {
   if (config.url?.includes('/auth/')) {
     return config;
   }
-  const token = localStorage.getItem('access_token');
+  // اگه impersonate فعاله، از توکن impersonate استفاده کن
+  const impToken = sessionStorage.getItem('impersonate_token');
+  const token = impToken || localStorage.getItem('access_token');
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });

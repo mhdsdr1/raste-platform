@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import { 
   User, Package, Star, Wallet, Store, Truck, 
   MessageCircle, Gift, Ticket, LogOut, ChevronLeft,
-  ShoppingBag, Clock, CheckCircle, XCircle, BarChart3, Shield
+  ShoppingBag, Clock, CheckCircle, XCircle, BarChart3, Shield, Network
 } from 'lucide-react';
 import api from '../../services/api';
 import JalaliCalendar from '../../components/JalaliCalendar';
@@ -14,7 +14,7 @@ import useAuthStore from '../../store/authStore';
 import { fadeIn, stagger } from '../../utils/animations';
 
 export default function DashboardPage() {
-  const { user, isAuthenticated, logout, fetchUser } = useAuthStore();
+  const { user, isAuthenticated, logout, fetchUser, stopImpersonate } = useAuthStore();
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [wallet, setWallet] = useState(null);
@@ -39,6 +39,7 @@ export default function DashboardPage() {
     }
     fetchData();
   }, [isAuthenticated]);
+
 
   const fetchData = async () => {
     try {
@@ -88,6 +89,9 @@ export default function DashboardPage() {
     ...(user?.can_access_control ? [
       { icon: Shield, label: 'مرکز کنترل', href: '/admin/control', color: 'text-red-600' },
     ] : []),
+    ...(user?.is_owner ? [
+      { icon: Network, label: 'چارت کاربران', href: '/admin/referral-tree', color: 'text-purple-600' },
+    ] : []),
   ];
 
   return (
@@ -96,6 +100,17 @@ export default function DashboardPage() {
       {/* Header */}
       <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-lg border-b border-pink-100">
         <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+          {sessionStorage.getItem('impersonate_user_id') && (
+            <button
+              onClick={async () => {
+                await stopImpersonate();
+                navigate('/admin/referral-tree');
+              }}
+              className="text-xs bg-yellow-100 text-yellow-700 px-3 py-1 rounded-full font-bold"
+            >
+              🔙 برگشت به داشبورد خودم
+            </button>
+          )}
           <Link to="/" className="text-base font-bold bg-gradient-to-r from-pink-700 to-pink-500 bg-clip-text text-transparent">
             راسته بازار
           </Link>

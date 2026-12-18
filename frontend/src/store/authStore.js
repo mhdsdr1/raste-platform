@@ -49,7 +49,43 @@ const useAuthStore = create((set) => ({
       await authService.logout();
     } catch { /* ignore */ }
     localStorage.removeItem('access_token');
+    localStorage.removeItem('impersonate_user_id');
     set({ user: null, isAuthenticated: false });
+  },
+
+  // ورود به داشبورد کاربر (فقط owner) — با JWT
+  impersonate: async (userId) => {
+    // اگه قبلاً impersonate بود، برگرد به owner
+    if (sessionStorage.getItem('impersonate_token')) {
+      await useAuthStore.getState().stopImpersonate();
+    }
+    const response = await api.post(`/users/impersonate/${userId}/`);
+    const { access_token, user } = response.data;
+    // توکن owner رو نگه دار
+    const ownerToken = localStorage.getItem('access_token');
+    if (ownerToken) sessionStorage.setItem('owner_access_token', ownerToken);
+    // توکن impersonate رو توی sessionStorage ذخیره کن (نه localStorage)
+    sessionStorage.setItem('impersonate_token', access_token);
+    sessionStorage.setItem('impersonate_user_id', userId);
+    set({ user, isAuthenticated: true });
+    return response.data;
+  },
+
+  // برگشت به داشبورد owner
+  stopImpersonate: async () => {
+    sessionStorage.removeItem('impersonate_token');
+    sessionStorage.removeItem('impersonate_user_id');
+    const ownerToken = sessionStorage.getItem('owner_access_token');
+    if (ownerToken) {
+      localStorage.setItem('access_token', ownerToken);
+      sessionStorage.removeItem('owner_access_token');
+    }
+    try {
+      const response = await api.get('/users/me/');
+      set({ user: response.data, isAuthenticated: true });
+    } catch {
+      set({ user: null, isAuthenticated: false });
+    }
   },
 }));
 
