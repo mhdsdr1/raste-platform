@@ -42,6 +42,50 @@ def _get_panel_credit_info(user):
     }
 
 
+
+
+# ==================== Panel Discount Calculator ====================
+
+def calculate_panel_discount(user, panel_price=0):
+    """
+    محاسبه تخفیف خرید پنل.
+    برمی‌گردونه: {'type', 'percent', 'amount', 'final_price', 'description'}
+    """
+    # ۱. ۱۰٪ اولین خرید (اگه referred_by داره و استفاده نکرده)
+    if user.referred_by and not user.has_used_first_discount:
+        discount_amount = int(panel_price * 10 / 100) if panel_price else 0
+        return {
+            'type': 'first_purchase',
+            'percent': 10,
+            'amount': discount_amount,
+            'final_price': max(0, panel_price - discount_amount),
+            'description': '۱۰٪ تخفیف اولین خرید (کد معرف)',
+        }
+
+    # ۲. تخفیف از panel_credit (با سقف ماهانه)
+    info = _get_panel_credit_info(user)
+    if info['available_this_month'] > 0:
+        discount_amount = info['available_this_month']
+        if panel_price:
+            discount_amount = min(discount_amount, panel_price)
+        return {
+            'type': 'credit',
+            'percent': 0,
+            'amount': discount_amount,
+            'final_price': max(0, panel_price - discount_amount) if panel_price else 0,
+            'description': 'تخفیف از اعتبار شارژ پنل',
+        }
+
+    # ۳. بدون تخفیف
+    return {
+        'type': 'none',
+        'percent': 0,
+        'amount': 0,
+        'final_price': panel_price,
+        'description': '',
+    }
+
+
 # ==================== Featured Status Helper ====================
 
 def _update_user_featured_status(user):
