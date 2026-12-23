@@ -768,7 +768,7 @@ class Referral(models.Model):
 class PlanConfig(models.Model):
     """تنظیمات قیمت‌گذاری پنل — فقط owner می‌تونه تغییر بده (تک‌رکورد)"""
     trial_shop_enabled = models.BooleanField(default=True, verbose_name='فروشگاه تستی فعال')
-    trial_shop_days = models.IntegerField(default=15, verbose_name='مدت تست (روز)')
+    trial_shop_days = models.IntegerField(default=1, verbose_name='مدت تست (روز)')
     trial_shop_products = models.IntegerField(default=3, verbose_name='تعداد محصول تستی')
 
     max_shops = models.IntegerField(default=5, verbose_name='حداکثر فروشگاه')

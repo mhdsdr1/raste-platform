@@ -942,3 +942,231 @@ def impersonate_user(request, user_id):
 def panel_credit_info(request):
     """اطلاعات کامل اعتبار شارژ پنل"""
     return Response(_get_panel_credit_info(request.user))
+
+
+# ==================== Plan Config ====================
+
+@extend_schema(description='دریافت تنظیمات پلن (همه)')
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def plan_config_get(request):
+    from .models import PlanConfig
+    from .serializers import PlanConfigSerializer
+    config = PlanConfig.get_config()
+    return Response(PlanConfigSerializer(config).data)
+
+
+@extend_schema(description='تغییر تنظیمات پلن (فقط owner)')
+@api_view(['PUT'])
+@permission_classes([IsAuthenticated])
+def plan_config_update(request):
+    if not request.user.is_owner:
+        return Response({'error': 'فقط مدیر می‌تواند تنظیمات را تغییر دهد.'}, status=status.HTTP_403_FORBIDDEN)
+
+    from .models import PlanConfig
+    from .serializers import PlanConfigSerializer
+    config = PlanConfig.get_config()
+    serializer = PlanConfigSerializer(config, data=request.data, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    return Response(serializer.data)
+
+
+# ==================== Subscription Calculator ====================
+
+def _calculate_subscription_data(user, data):
+    from .models import PlanConfig
+    config = PlanConfig.get_config()
+
+    is_trial = bool(data.get('is_trial', False))
+    selected_features = data.get('selected_features', [])
+
+    if is_trial:
+        if user.has_used_trial:
+            return {'error': 'فروشگاه تستی قبلاً استفاده شده است.'}
+        if not config.trial_shop_enabled:
+            return {'error': 'فروشگاه تستی غیرفعال است.'}
+        return {
+            'is_trial': True,
+            'num_shops': 1,
+            'num_products': config.trial_shop_products,
+            'selected_features': [f['key'] for f in config.financial_features],
+            'total_price': 0,
+            'discount_amount': 0,
+            'final_price': 0,
+            'discount_description': '',
+            'discount_type': 'none',
+        }
+
+    try:
+        num_shops = int(data.get('num_shops', 1))
+        num_products = int(data.get('num_products', config.min_products))
+    except (ValueError, TypeError):
+        return {'error': 'مقادیر نامعتبر.'}
+
+    num_shops = max(1, min(config.max_shops, num_shops))
+    num_products = max(config.min_products, min(config.max_products, num_products))
+    num_products = ((num_products + config.product_step - 1) // config.product_step) * config.product_step
+
+    valid_keys = {f['key'] for f in config.financial_features}
+    selected_features = [k for k in selected_features if k in valid_keys]
+
+    shops_cost = num_shops * config.price_per_shop
+    products_cost = (num_products // 10) * config.price_per_10_products
+    features_cost = sum(
+        f['price'] for f in config.financial_features if f['key'] in selected_features
+    )
+    total = shops_cost + products_cost + features_cost
+
+    discount = calculate_panel_discount(user, total)
+    discount_amount = discount.get('amount', 0)
+    final_price = max(0, total - discount_amount)
+
+    return {
+        'is_trial': False,
+        'num_shops': num_shops,
+        'num_products': num_products,
+        'selected_features': selected_features,
+        'total_price': total,
+        'discount_amount': discount_amount,
+        'final_price': final_price,
+        'discount_description': discount.get('description', ''),
+        'discount_type': discount.get('type', 'none'),
+    }
+
+
+@extend_schema(description='محاسبه قیمت اشتراک')
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def subscription_calculate(request):
+    result = _calculate_subscription_data(request.user, request.data)
+    if 'error' in result:
+        return Response({'error': result['error']}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(result)
+
+
+@extend_schema(description='خرید اشتراک پنل')
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def subscription_purchase(request):
+    from .models import UserSubscription
+    from .serializers import UserSubscriptionSerializer
+    from django.db import transaction
+    from datetime import timedelta
+
+    if not request.data.get('terms_accepted'):
+        return Response({'error': 'پذیرش قوانین الزامی است.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    result = _calculate_subscription_data(request.user, request.data)
+    if 'error' in result:
+        return Response({'error': result['error']}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        existing = UserSubscription.objects.filter(user=request.user, is_active=True).first()
+        if existing and not existing.is_expired:
+            return Response({'error': 'شما اشتراک فعال دارید.'}, status=status.HTTP_409_CONFLICT)
+
+        sub = UserSubscription.objects.create(
+            user=request.user,
+            is_trial=result['is_trial'],
+            num_shops=result['num_shops'],
+            num_products=result['num_products'],
+            selected_features=result['selected_features'],
+            total_price=result['total_price'],
+            discount_amount=result['discount_amount'],
+            final_price=result['final_price'],
+            terms_accepted=True,
+            terms_accepted_at=timezone.now(),
+            payment_status='pending',
+        )
+
+        if result['final_price'] == 0:
+            sub.is_active = True
+            sub.activated_at = timezone.now()
+            sub.expires_at = timezone.now() + timedelta(hours=24 if result['is_trial'] else 30 * 24)
+            sub.payment_status = 'paid'
+            sub.save()
+
+            if result['is_trial']:
+                request.user.has_used_trial = True
+                request.user.save(update_fields=['has_used_trial'])
+
+            _apply_subscription_effects(request.user, sub, result)
+
+            return Response({
+                'message': 'اشتراک با موفقیت فعال شد.',
+                'subscription': UserSubscriptionSerializer(sub).data,
+            }, status=status.HTTP_201_CREATED)
+
+        return Response({
+            'message': 'لطفاً به درگاه پرداخت هدایت شوید.',
+            'subscription': UserSubscriptionSerializer(sub).data,
+            'requires_payment': True,
+            'final_price': result['final_price'],
+        }, status=status.HTTP_201_CREATED)
+
+
+def _apply_subscription_effects(user, sub, result):
+    from .models import Wallet, Referral
+
+    if result.get('discount_type') == 'first_purchase':
+        user.has_used_first_discount = True
+        user.save(update_fields=['has_used_first_discount'])
+
+    if result.get('discount_type') == 'credit' and result.get('discount_amount', 0) > 0:
+        wallet, _ = Wallet.objects.get_or_create(user=user)
+        wallet.panel_credit = max(0, wallet.panel_credit - result['discount_amount'])
+        wallet.save(update_fields=['panel_credit'])
+
+    if result.get('is_trial'):
+        from apps.shops.models import Shop
+        from datetime import timedelta
+        Shop.objects.create(
+            owner=user,
+            name='فروشگاه تستی',
+            slug=f'trial-{user.id}-{int(timezone.now().timestamp())}',
+            is_trial=True,
+            trial_expires_at=timezone.now() + timedelta(hours=24),
+            is_active=True,
+        )
+
+    if user.referred_by:
+        referral = Referral.objects.filter(referred=user, is_paid=False).first()
+        if referral:
+            referrer = referral.referrer
+            reward = 300000 if referrer.is_featured_referrer else 100000
+            referrer_wallet, _ = Wallet.objects.get_or_create(user=referrer)
+            referrer_wallet.panel_credit = (referrer_wallet.panel_credit or 0) + reward
+            referrer_wallet.save(update_fields=['panel_credit'])
+
+            referral.is_paid = True
+            referral.paid_at = timezone.now()
+            referral.reward_amount = reward
+            import jdatetime
+            today = timezone.now().date()
+            j = jdatetime.date.fromgregorian(date=today)
+            referral.reward_month = f'{j.year:04d}-{j.month:02d}'
+            referral.save()
+
+            from .models import Notification
+            Notification.create_notif(
+                user=referrer,
+                title='🎉 پاداش معرفی',
+                message=f'کاربر {user.phone} با کد معرف شما پنل خرید کرد. {reward:,} تومان اعتبار شارژ پنل شما افزایش یافت.',
+                notif_type='system',
+            )
+
+
+@extend_schema(description='اطلاعات اشتراک فعلی')
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def subscription_me(request):
+    from .models import UserSubscription
+    from .serializers import UserSubscriptionSerializer
+    sub = UserSubscription.objects.filter(user=request.user).order_by('-created_at').first()
+    if not sub:
+        return Response({'has_subscription': False})
+    return Response({
+        'has_subscription': True,
+        'subscription': UserSubscriptionSerializer(sub).data,
+    })

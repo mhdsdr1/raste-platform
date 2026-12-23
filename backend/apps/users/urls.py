@@ -20,6 +20,11 @@ urlpatterns = [
     path('favorites/<int:product_id>/', views.favorite_delete, name='favorite-delete'),
     path('wallet/', views.wallet_info, name='wallet-info'),
     path('panel-credit/', views.panel_credit_info, name='panel-credit'),
+    path('plan-config/', views.plan_config_get, name='plan-config-get'),
+    path('plan-config/update/', views.plan_config_update, name='plan-config-update'),
+    path('subscription/calculate/', views.subscription_calculate, name='subscription-calculate'),
+    path('subscription/purchase/', views.subscription_purchase, name='subscription-purchase'),
+    path('subscription/me/', views.subscription_me, name='subscription-me'),
 
     # Auth
     path('auth/request-otp/', views.request_otp, name='request-otp'),

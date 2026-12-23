@@ -144,3 +144,61 @@ class CompleteProfileSerializer(serializers.Serializer):
         if (s < 2 and check != s) or (s >= 2 and check != 11 - s):
             raise serializers.ValidationError('کد ملی نامعتبر است.')
         return value
+
+
+# ==================== Plan Config Serializer ====================
+
+class PlanConfigSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = models.PlanConfig
+        fields = [
+            'trial_shop_enabled', 'trial_shop_days', 'trial_shop_products',
+            'max_shops', 'price_per_shop',
+            'min_products', 'max_products', 'product_step', 'price_per_10_products',
+            'financial_features', 'updated_at',
+        ]
+        read_only_fields = ['updated_at']
+
+    def validate_price_per_shop(self, value):
+        if value < 0:
+            raise serializers.ValidationError('قیمت نمی‌تواند منفی باشد.')
+        return value
+
+    def validate_price_per_10_products(self, value):
+        if value < 0:
+            raise serializers.ValidationError('قیمت نمی‌تواند منفی باشد.')
+        return value
+
+    def validate_financial_features(self, value):
+        if not isinstance(value, list):
+            raise serializers.ValidationError('باید لیست باشد.')
+        for item in value:
+            if not isinstance(item, dict) or 'key' not in item or 'label' not in item or 'price' not in item:
+                raise serializers.ValidationError('هر آیتم باید key, label, price داشته باشد.')
+        return value
+
+
+# ==================== Subscription Serializer ====================
+
+class UserSubscriptionSerializer(serializers.ModelSerializer):
+    is_expired = serializers.BooleanField(read_only=True)
+    is_currently_active = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = models.UserSubscription
+        fields = [
+            'id', 'is_trial', 'num_shops', 'num_products', 'selected_features',
+            'total_price', 'discount_amount', 'final_price',
+            'is_active', 'activated_at', 'expires_at',
+            'is_expired', 'is_currently_active',
+            'payment_status', 'payment_reference',
+            'terms_accepted', 'terms_accepted_at',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = [
+            'id', 'total_price', 'discount_amount', 'final_price',
+            'is_active', 'activated_at', 'expires_at',
+            'payment_status', 'payment_reference',
+            'terms_accepted', 'terms_accepted_at',
+            'created_at', 'updated_at',
+        ]

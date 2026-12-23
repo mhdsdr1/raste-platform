@@ -12,7 +12,7 @@ def test_plan_config_singleton():
     """PlanConfig تک‌رکورد با مقادیر پیش‌فرض"""
     config = PlanConfig.get_config()
     assert config.pk == 1
-    assert config.trial_shop_days == 15
+    assert config.trial_shop_days == 1  # ۲۴ ساعت
     assert config.trial_shop_products == 3
     assert config.max_shops == 5
     assert config.price_per_shop == 500000
