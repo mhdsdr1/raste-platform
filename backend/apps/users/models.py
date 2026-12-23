@@ -46,6 +46,11 @@ class User(AbstractUser):
     has_used_first_discount = models.BooleanField(
         default=False, verbose_name='تخفیف ۱۰٪ اولین خرید استفاده شده؟'
     )
+
+    # فروشگاه تستی
+    has_used_trial = models.BooleanField(
+        default=False, verbose_name='فروشگاه تستی استفاده شده؟'
+    )
     
     PREFERRED_CONTACT_CHOICES = [
         ('sms', 'پیامک'),
@@ -756,3 +761,114 @@ class Referral(models.Model):
 
     def __str__(self):
         return f'{self.referrer.phone} → {self.referred.phone}'
+
+
+# ==================== Plan Config (تنظیمات پلن‌ها — فقط owner) ====================
+
+class PlanConfig(models.Model):
+    """تنظیمات قیمت‌گذاری پنل — فقط owner می‌تونه تغییر بده (تک‌رکورد)"""
+    trial_shop_enabled = models.BooleanField(default=True, verbose_name='فروشگاه تستی فعال')
+    trial_shop_days = models.IntegerField(default=15, verbose_name='مدت تست (روز)')
+    trial_shop_products = models.IntegerField(default=3, verbose_name='تعداد محصول تستی')
+
+    max_shops = models.IntegerField(default=5, verbose_name='حداکثر فروشگاه')
+    price_per_shop = models.IntegerField(default=500000, verbose_name='قیمت هر فروشگاه (تومان/ماه)')
+
+    min_products = models.IntegerField(default=10, verbose_name='حداقل محصول')
+    max_products = models.IntegerField(default=100, verbose_name='حداکثر محصول')
+    product_step = models.IntegerField(default=10, verbose_name='گام محصول')
+    price_per_10_products = models.IntegerField(default=150000, verbose_name='قیمت هر ۱۰ محصول (تومان/ماه)')
+
+    financial_features = models.JSONField(
+        default=list,
+        verbose_name='قابلیت‌های مالی',
+        help_text='لیست: [{key, label, price}]'
+    )
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'تنظیمات پلن'
+        verbose_name_plural = 'تنظیمات پلن‌ها'
+
+    def __str__(self):
+        return f'PlanConfig (فروشگاه: {self.price_per_shop:,} | محصول: {self.price_per_10_products:,})'
+
+    @classmethod
+    def get_config(cls):
+        obj, _ = cls.objects.get_or_create(pk=1, defaults={
+            'financial_features': [
+                {'key': 'expenses', 'label': 'هزینه‌ها', 'price': 1000},
+                {'key': 'debts', 'label': 'بدهکاران و بستانکاران', 'price': 1000},
+                {'key': 'installments', 'label': 'خرید اقساطی', 'price': 1000},
+            ],
+        })
+        return obj
+
+
+# ==================== User Subscription (اشتراک کاربر) ====================
+
+class UserSubscription(models.Model):
+    """اشتراک پنل کاربر — انتخاب‌ها + قیمت + وضعیت"""
+    user = models.OneToOneField(
+        User, on_delete=models.CASCADE,
+        related_name='subscription', verbose_name='کاربر'
+    )
+
+    is_trial = models.BooleanField(default=False, verbose_name='فروشگاه تستی')
+    num_shops = models.IntegerField(default=1, verbose_name='تعداد فروشگاه')
+    num_products = models.IntegerField(default=10, verbose_name='تعداد محصول')
+    selected_features = models.JSONField(default=list, verbose_name='قابلیت‌های مالی انتخابی')
+
+    total_price = models.IntegerField(default=0, verbose_name='جمع کل (تومان)')
+    discount_amount = models.IntegerField(default=0, verbose_name='تخفیف (تومان)')
+    final_price = models.IntegerField(default=0, verbose_name='قیمت نهایی (تومان)')
+
+    is_active = models.BooleanField(default=False, verbose_name='فعال')
+    activated_at = models.DateTimeField(null=True, blank=True, verbose_name='تاریخ فعال‌سازی')
+    expires_at = models.DateTimeField(null=True, blank=True, verbose_name='تاریخ انقضا')
+
+    terms_accepted = models.BooleanField(default=False, verbose_name='قوانین پذیرفته شد')
+    terms_accepted_at = models.DateTimeField(null=True, blank=True, verbose_name='تاریخ پذیرش قوانین')
+
+    # وضعیت پرداخت
+    PAYMENT_STATUS_CHOICES = [
+        ('pending', 'در انتظار پرداخت'),
+        ('paid', 'پرداخت شده'),
+        ('failed', 'ناموفق'),
+    ]
+    payment_status = models.CharField(
+        max_length=10, choices=PAYMENT_STATUS_CHOICES, default='pending',
+        verbose_name='وضعیت پرداخت'
+    )
+    payment_reference = models.CharField(
+        max_length=100, blank=True, default='',
+        verbose_name='شماره تراکنش'
+    )
+
+    # تاریخچه تمدید
+    renewed_from = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='renewals', verbose_name='تمدید از'
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'اشتراک کاربر'
+        verbose_name_plural = 'اشتراک‌های کاربران'
+
+    def __str__(self):
+        return f'{self.user.phone} - {self.total_price:,} تومان'
+
+    @property
+    def is_expired(self):
+        from django.utils import timezone
+        if not self.expires_at:
+            return False
+        return self.expires_at < timezone.now()
+
+    @property
+    def is_currently_active(self):
+        return self.is_active and not self.is_expired

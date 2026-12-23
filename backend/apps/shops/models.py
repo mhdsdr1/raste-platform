@@ -42,6 +42,10 @@ class Shop(models.Model):
     # وضعیت
     is_active = models.BooleanField(default=True, verbose_name='فعال')
     
+    # فروشگاه تستی
+    is_trial = models.BooleanField(default=False, verbose_name='فروشگاه تستی')
+    trial_expires_at = models.DateTimeField(null=True, blank=True, verbose_name='انقضای تست')
+    
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='تاریخ ایجاد')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='آخرین بروزرسانی')
     
