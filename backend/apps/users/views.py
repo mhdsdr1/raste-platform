@@ -202,15 +202,19 @@ def verify_otp(request):
             status=status.HTTP_429_TOO_MANY_REQUESTS
         )
     
-    try:
-        otp = OTPCode.objects.filter(
-            phone=phone, purpose=purpose, is_used=False, expires_at__gt=timezone.now()
-        ).latest('created_at')
-    except OTPCode.DoesNotExist:
+    # همه OTPهای معتبر رو چک کن (نه فقط latest)
+    otps = OTPCode.objects.filter(
+        phone=phone, purpose=purpose, is_used=False, expires_at__gt=timezone.now()
+    ).order_by('-created_at')
+
+    otp = None
+    for candidate in otps:
+        if candidate.code == code:
+            otp = candidate
+            break
+
+    if otp is None:
         return Response({'error': 'کد نامعتبر یا منقضی شده است.'}, status=status.HTTP_400_BAD_REQUEST)
-    
-    if otp.code != code:
-        return Response({'error': 'کد اشتباه است.'}, status=status.HTTP_400_BAD_REQUEST)
     
     otp.is_used = True
     otp.save()

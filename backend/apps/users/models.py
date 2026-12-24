@@ -798,9 +798,9 @@ class PlanConfig(models.Model):
     def get_config(cls):
         obj, _ = cls.objects.get_or_create(pk=1, defaults={
             'financial_features': [
-                {'key': 'expenses', 'label': 'هزینه‌ها', 'price': 1000},
-                {'key': 'debts', 'label': 'بدهکاران و بستانکاران', 'price': 1000},
-                {'key': 'installments', 'label': 'خرید اقساطی', 'price': 1000},
+                {'key': 'expenses', 'label': 'هزینه‌ها', 'price': 100000},
+                {'key': 'debts', 'label': 'بدهکاران و بستانکاران', 'price': 100000},
+                {'key': 'installments', 'label': 'خرید اقساطی', 'price': 100000},
             ],
         })
         return obj
