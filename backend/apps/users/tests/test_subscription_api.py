@@ -34,7 +34,6 @@ def test_plan_config_get_public():
     assert data['price_per_shop'] == 500000
     assert data['price_per_10_products'] == 150000
     assert data['trial_shop_days'] == 1  # ۲۴ ساعت
-    assert len(data['financial_features']) == 3
 
 
 @pytest.mark.django_db
@@ -87,8 +86,8 @@ def test_calculate_with_features(user_client):
     }, format='json')
     assert resp.status_code == 200
     data = resp.json()
-    # 2×500k + 3×150k + 2×1k = 1000k + 450k + 2k = 1452k
-    assert data['total_price'] == 1452000
+    # 2×500k + 3×150k + 2×100k = 1000k + 450k + 200k = 1650k
+    assert data['total_price'] == 1650000
 
 
 @pytest.mark.django_db

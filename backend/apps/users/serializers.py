@@ -155,7 +155,7 @@ class PlanConfigSerializer(serializers.ModelSerializer):
             'trial_shop_enabled', 'trial_shop_days', 'trial_shop_products',
             'max_shops', 'price_per_shop',
             'min_products', 'max_products', 'product_step', 'price_per_10_products',
-            'financial_features', 'updated_at',
+            'updated_at',
         ]
         read_only_fields = ['updated_at']
 
@@ -169,13 +169,6 @@ class PlanConfigSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('قیمت نمی‌تواند منفی باشد.')
         return value
 
-    def validate_financial_features(self, value):
-        if not isinstance(value, list):
-            raise serializers.ValidationError('باید لیست باشد.')
-        for item in value:
-            if not isinstance(item, dict) or 'key' not in item or 'label' not in item or 'price' not in item:
-                raise serializers.ValidationError('هر آیتم باید key, label, price داشته باشد.')
-        return value
 
 
 # ==================== Subscription Serializer ====================
@@ -202,3 +195,12 @@ class UserSubscriptionSerializer(serializers.ModelSerializer):
             'terms_accepted', 'terms_accepted_at',
             'created_at', 'updated_at',
         ]
+
+
+# ==================== PanelFeature Serializer ====================
+
+class PanelFeatureSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = models.PanelFeature
+        fields = ['id', 'key', 'label', 'price', 'is_visible', 'parent', 'order', 'icon', 'description']
+        read_only_fields = ['id', 'key']  # key ثابته (تغییرپذیر نیست)

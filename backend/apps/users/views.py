@@ -979,7 +979,7 @@ def plan_config_update(request):
 # ==================== Subscription Calculator ====================
 
 def _calculate_subscription_data(user, data):
-    from .models import PlanConfig
+    from .models import PlanConfig, PanelFeature
     config = PlanConfig.get_config()
 
     is_trial = bool(data.get('is_trial', False))
@@ -994,7 +994,7 @@ def _calculate_subscription_data(user, data):
             'is_trial': True,
             'num_shops': 1,
             'num_products': config.trial_shop_products,
-            'selected_features': [f['key'] for f in config.financial_features],
+            'selected_features': list(PanelFeature.objects.filter(is_visible=True, parent__isnull=True).exclude(key='trial_shop').values_list('key', flat=True)),
             'total_price': 0,
             'discount_amount': 0,
             'final_price': 0,
@@ -1012,13 +1012,14 @@ def _calculate_subscription_data(user, data):
     num_products = max(config.min_products, min(config.max_products, num_products))
     num_products = ((num_products + config.product_step - 1) // config.product_step) * config.product_step
 
-    valid_keys = {f['key'] for f in config.financial_features}
+    valid_features = PanelFeature.objects.filter(is_visible=True)
+    valid_keys = set(valid_features.values_list('key', flat=True))
     selected_features = [k for k in selected_features if k in valid_keys]
 
     shops_cost = num_shops * config.price_per_shop
     products_cost = (num_products // 10) * config.price_per_10_products
     features_cost = sum(
-        f['price'] for f in config.financial_features if f['key'] in selected_features
+        f.price for f in valid_features if f.key in selected_features
     )
     total = shops_cost + products_cost + features_cost
 
@@ -1174,3 +1175,51 @@ def subscription_me(request):
         'has_subscription': True,
         'subscription': UserSubscriptionSerializer(sub).data,
     })
+
+
+# ==================== Panel Features (قابلیت‌های پنل) ====================
+
+@extend_schema(description='دریافت درخت قابلیت‌های پنل (همه)')
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def panel_features_tree(request):
+    """درخت قابلیت‌های پنل (فقط قابل نمایش)"""
+    from .models import PanelFeature
+    return Response({'tree': PanelFeature.get_tree()})
+
+
+@extend_schema(description='لیست کامل قابلیت‌های پنل (فقط owner)')
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def panel_features_list(request):
+    """لیست کامل قابلیت‌ها (برای مدیریت — فقط owner)"""
+    if not request.user.is_owner:
+        return Response({'error': 'فقط مدیر'}, status=status.HTTP_403_FORBIDDEN)
+
+    from .models import PanelFeature
+    from .serializers import PanelFeatureSerializer
+
+    features = PanelFeature.objects.all().order_by('parent_id', 'order')
+    return Response(PanelFeatureSerializer(features, many=True).data)
+
+
+@extend_schema(description='تغییر قابلیت پنل (فقط owner)')
+@api_view(['PUT'])
+@permission_classes([IsAuthenticated])
+def panel_feature_update(request, feature_id):
+    """تغییر label/price/is_visible/order/icon/description"""
+    if not request.user.is_owner:
+        return Response({'error': 'فقط مدیر'}, status=status.HTTP_403_FORBIDDEN)
+
+    from .models import PanelFeature
+    from .serializers import PanelFeatureSerializer
+
+    try:
+        feature = PanelFeature.objects.get(id=feature_id)
+    except PanelFeature.DoesNotExist:
+        return Response({'error': 'قابلیت یافت نشد'}, status=status.HTTP_404_NOT_FOUND)
+
+    serializer = PanelFeatureSerializer(feature, data=request.data, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    return Response(serializer.data)

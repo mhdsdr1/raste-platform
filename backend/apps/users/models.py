@@ -779,12 +779,6 @@ class PlanConfig(models.Model):
     product_step = models.IntegerField(default=10, verbose_name='گام محصول')
     price_per_10_products = models.IntegerField(default=150000, verbose_name='قیمت هر ۱۰ محصول (تومان/ماه)')
 
-    financial_features = models.JSONField(
-        default=list,
-        verbose_name='قابلیت‌های مالی',
-        help_text='لیست: [{key, label, price}]'
-    )
-
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -796,13 +790,7 @@ class PlanConfig(models.Model):
 
     @classmethod
     def get_config(cls):
-        obj, _ = cls.objects.get_or_create(pk=1, defaults={
-            'financial_features': [
-                {'key': 'expenses', 'label': 'هزینه‌ها', 'price': 100000},
-                {'key': 'debts', 'label': 'بدهکاران و بستانکاران', 'price': 100000},
-                {'key': 'installments', 'label': 'خرید اقساطی', 'price': 100000},
-            ],
-        })
+        obj, _ = cls.objects.get_or_create(pk=1)
         return obj
 
 
@@ -872,3 +860,67 @@ class UserSubscription(models.Model):
     @property
     def is_currently_active(self):
         return self.is_active and not self.is_expired
+
+
+# ==================== Panel Feature (قابلیت‌های پنل — درختی) ====================
+
+class PanelFeature(models.Model):
+    """قابلیت‌های قابل نمایش در «پنل خودت را بساز» — با پشتیبانی از زیرشاخه"""
+    key = models.CharField(
+        max_length=50, unique=True,
+        verbose_name='کلید (ثابت)',
+        help_text='کلید ثابت — به منطق بک‌اند وصل می‌شه'
+    )
+    label = models.CharField(max_length=100, verbose_name='عنوان نمایشی')
+    price = models.IntegerField(default=0, verbose_name='قیمت ماهانه (تومان)')
+    is_visible = models.BooleanField(default=True, verbose_name='نمایش در پنل')
+    parent = models.ForeignKey(
+        'self', on_delete=models.CASCADE,
+        null=True, blank=True,
+        related_name='children',
+        verbose_name='والد'
+    )
+    order = models.IntegerField(default=0, verbose_name='ترتیب')
+    icon = models.CharField(max_length=50, blank=True, default='', verbose_name='آیکون')
+    description = models.TextField(blank=True, default='', verbose_name='توضیح')
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'قابلیت پنل'
+        verbose_name_plural = 'قابلیت‌های پنل'
+        ordering = ['order', 'id']
+
+    def __str__(self):
+        return f'{self.label} ({self.key})'
+
+    @property
+    def is_root(self):
+        return self.parent is None
+
+    @classmethod
+    def get_tree(cls):
+        """درخت کامل قابلیت‌ها (فقط قابل نمایش)"""
+        roots = cls.objects.filter(parent__isnull=True, is_visible=True)
+        result = []
+        for root in roots:
+            result.append(cls._build_node(root))
+        return result
+
+    @classmethod
+    def _build_node(cls, node):
+        return {
+            'id': node.id,
+            'key': node.key,
+            'label': node.label,
+            'price': node.price,
+            'is_visible': node.is_visible,
+            'order': node.order,
+            'icon': node.icon,
+            'description': node.description,
+            'children': [
+                cls._build_node(child)
+                for child in node.children.filter(is_visible=True).order_by('order')
+            ],
+        }

@@ -20,7 +20,6 @@ def test_plan_config_singleton():
     assert config.max_products == 100
     assert config.product_step == 10
     assert config.price_per_10_products == 150000
-    assert len(config.financial_features) == 3
 
 
 @pytest.mark.django_db

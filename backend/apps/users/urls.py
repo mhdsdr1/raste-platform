@@ -25,6 +25,9 @@ urlpatterns = [
     path('subscription/calculate/', views.subscription_calculate, name='subscription-calculate'),
     path('subscription/purchase/', views.subscription_purchase, name='subscription-purchase'),
     path('subscription/me/', views.subscription_me, name='subscription-me'),
+    path('panel-features/tree/', views.panel_features_tree, name='panel-features-tree'),
+    path('panel-features/', views.panel_features_list, name='panel-features-list'),
+    path('panel-features/<int:feature_id>/', views.panel_feature_update, name='panel-feature-update'),
 
     # Auth
     path('auth/request-otp/', views.request_otp, name='request-otp'),

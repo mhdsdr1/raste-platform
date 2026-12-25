@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import { 
   User, Package, Star, Wallet, Store, Truck, 
   MessageCircle, Gift, Ticket, LogOut, ChevronLeft,
-  ShoppingBag, Clock, CheckCircle, XCircle, BarChart3, Shield, Network, ShoppingCart
+  ShoppingBag, Clock, CheckCircle, XCircle, BarChart3, Shield, Network, ShoppingCart, Crown
 } from 'lucide-react';
 import api from '../../services/api';
 import JalaliCalendar from '../../components/JalaliCalendar';
@@ -78,15 +78,17 @@ export default function DashboardPage() {
 
   const menuItems = [
     { icon: Store, label: 'فروشگاه‌های من', href: '/seller/shops', color: 'text-pink-600' },
-    { icon: BarChart3, label: 'داشبورد مالی', href: '/seller/analytics', color: 'text-green-600' },
-    { icon: Package, label: 'هم‌خریدها', href: '/deals', color: 'text-purple-600' },
-    { icon: Truck, label: 'پیک‌ها', href: '/courier', color: 'text-orange-600' },
-    { icon: MessageCircle, label: 'پیام‌ها', href: '/chat', color: 'text-blue-600' },
+    { icon: ShoppingCart, label: 'سبد خرید', href: '/cart', color: 'text-orange-500' },
+    { icon: Crown, label: 'خرید پنل', href: '/purchase-plan', color: 'text-fuchsia-600' },
+    { icon: ShoppingBag, label: 'تاریخچه سفارشات', href: '/orders', color: 'text-blue-600' },
+    { icon: Ticket, label: 'کد تخفیف', href: '/discounts', color: 'text-green-600' },
+    { icon: BarChart3, label: 'داشبورد مالی', href: '/seller/analytics', color: 'text-emerald-600' },
+    { icon: Wallet, label: 'کیف پول', href: '/wallet', color: 'text-indigo-600' },
+    { icon: Package, label: 'هم‌خرید', href: '/deals', color: 'text-purple-600' },
+    { icon: Truck, label: 'پیک', href: '/courier', color: 'text-orange-600' },
+    { icon: MessageCircle, label: 'پیام‌رسانی', href: '/chat', color: 'text-cyan-600' },
     { icon: Star, label: 'امتیازات', href: '/ratings', color: 'text-yellow-600' },
     { icon: Gift, label: 'باشگاه مشتریان', href: '/loyalty', color: 'text-red-600' },
-    { icon: Ticket, label: 'کدهای تخفیف', href: '/discounts', color: 'text-green-600' },
-    { icon: Wallet, label: 'کیف پول', href: '/wallet', color: 'text-indigo-600' },
-    { icon: ShoppingCart, label: 'خرید پنل', href: '/purchase-plan', color: 'text-fuchsia-600' },
     ...(user?.can_access_control ? [
       { icon: Shield, label: 'مرکز کنترل', href: '/admin/control', color: 'text-red-600' },
     ] : []),
@@ -167,60 +169,19 @@ export default function DashboardPage() {
 
         {/* منو */}
         <motion.div variants={stagger} initial="initial" animate="animate"
-          className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+          className="grid grid-cols-3 md:grid-cols-5 gap-2 mb-6">
           {menuItems.map((item, i) => (
             <motion.div key={i} variants={fadeIn}>
               <Link to={item.href}
-                className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm hover:shadow-md hover:border-pink-100 transition-all flex flex-col items-center gap-2 text-center">
-                <item.icon className={`w-8 h-8 ${item.color}`} />
-                <span className="text-xs font-bold text-gray-700">{item.label}</span>
+                className="bg-white rounded-xl p-3 border border-gray-100 shadow-sm hover:shadow-md hover:border-pink-100 transition-all flex flex-col items-center gap-1.5 text-center">
+                <item.icon className={`w-6 h-6 ${item.color}`} />
+                <span className="text-xs font-bold text-gray-700 leading-tight">{item.label}</span>
               </Link>
             </motion.div>
           ))}
         </motion.div>
 
-        {/* سفارش‌های اخیر */}
-        <motion.div variants={fadeIn} initial="initial" animate="animate"
-          className="bg-white rounded-3xl p-6 border border-gray-100 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-extrabold text-gray-800 flex items-center gap-2">
-              <ShoppingBag size={20} className="text-pink-600" />
-              سفارش‌های اخیر
-            </h2>
-            <Link to="/orders" className="text-sm text-pink-600 hover:underline flex items-center gap-1">
-              همه <ChevronLeft size={14} />
-            </Link>
-          </div>
 
-          {orders.length === 0 ? (
-            <div className="text-center py-10">
-              <div className="text-5xl mb-3">📦</div>
-              <p className="text-gray-500 text-sm">هنوز سفارشی ثبت نکردی!</p>
-              <Link to="/marketplace" className="text-pink-600 text-sm hover:underline mt-2 inline-block">بریم خرید؟ 🛍️</Link>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {orders.map((order) => {
-                const badge = statusBadge(order.status);
-                const BadgeIcon = badge.icon;
-                return (
-                  <Link key={order.id} to={`/orders/${order.tracking_code}`}
-                    className="flex items-center gap-3 p-3 rounded-2xl hover:bg-gray-50 transition-all border border-transparent hover:border-gray-100">
-                    <div className="w-10 h-10 bg-pink-50 rounded-xl flex items-center justify-center flex-shrink-0">🛍️</div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-bold text-gray-800 truncate">{order.product_title}</p>
-                      <p className="text-xs text-gray-500">{order.tracking_code}</p>
-                    </div>
-                    <span className={`text-xs px-2 py-1 rounded-full flex items-center gap-1 ${badge.color}`}>
-                      <BadgeIcon size={12} /> {badge.label}
-                    </span>
-                    <span className="text-sm font-bold text-gray-700">{Number(order.final_price).toLocaleString('fa-IR')} تومان</span>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </motion.div>
 
       </main>
       
