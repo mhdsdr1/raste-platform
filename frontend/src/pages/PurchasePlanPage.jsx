@@ -26,6 +26,8 @@ export default function PurchasePlanPage() {
   const navigate = useNavigate();
 
   const [config, setConfig] = useState(null);
+  const [panelTree, setPanelTree] = useState([]);
+  const trialShopFeature = panelTree.find((f) => f.key === 'trial_shop');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -49,8 +51,12 @@ export default function PurchasePlanPage() {
 
   const fetchConfig = async () => {
     try {
-      const res = await api.get('/users/plan-config/');
-      setConfig(res.data);
+      const [configRes, treeRes] = await Promise.all([
+        api.get('/users/plan-config/'),
+        api.get('/users/panel-features/tree/'),
+      ]);
+      setConfig(configRes.data);
+      setPanelTree(treeRes.data.tree || []);
     } catch {
       toast.error('خطا در دریافت تنظیمات');
     } finally {
@@ -131,9 +137,19 @@ export default function PurchasePlanPage() {
         {/* هدر */}
         <div className="flex items-center justify-between mb-6">
           <h1 className="text-2xl font-bold gradient-text">🚀 پنل خودت را بساز</h1>
-          <button onClick={() => navigate('/dashboard')} className="btn-secondary text-sm">
-            بازگشت
-          </button>
+          <div className="flex items-center gap-2">
+            {user?.is_owner && (
+              <button
+                onClick={() => navigate('/admin/panel-features')}
+                className="text-xs px-3 py-2 rounded-lg bg-purple-600 text-white hover:bg-purple-700 font-bold"
+              >
+                ⚙️ مدیریت پنل
+              </button>
+            )}
+            <button onClick={() => navigate('/dashboard')} className="btn-secondary text-sm">
+              بازگشت
+            </button>
+          </div>
         </div>
 
         <div className="card space-y-5">
@@ -141,16 +157,18 @@ export default function PurchasePlanPage() {
           <div className={`rounded-xl p-4 border-2 transition-all ${isTrial ? 'border-pink-500 bg-pink-50' : 'border-gray-200'} ${trialUsed ? 'opacity-50' : ''}`}>
             <label className={`flex items-start gap-3 ${trialUsed ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
               <input
-                type="radio"
+                type="checkbox"
                 checked={isTrial}
-                onChange={() => setIsTrial(true)}
+                onChange={(e) => setIsTrial(e.target.checked)}
                 disabled={trialUsed}
                 className="mt-1 w-4 h-4 accent-pink-600"
               />
               <div className="flex-1">
                 <div className="font-bold text-gray-800 flex items-center gap-2 flex-wrap">
-                  فروشگاه تستی
-                  <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">رایگان</span>
+                  {trialShopFeature?.label || 'فروشگاه تستی'}
+                  <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">
+                    {trialShopFeature?.price > 0 ? `${Number(trialShopFeature.price).toLocaleString('fa-IR')} تومان` : 'رایگان'}
+                  </span>
                   <span className="text-xs text-gray-400">
                     ⏱ فعال به مدت {config?.trial_shop_days === 1 ? '۲۴ ساعت' : `${config?.trial_shop_days} روز`}
                     {trialUsed && ' • قبلاً استفاده شده'}
@@ -215,27 +233,59 @@ export default function PurchasePlanPage() {
                 </div>
               </div>
 
-              {/* گزینه ۴: داشبورد مالی */}
+              {/* گزینه ۴: قابلیت‌های PanelFeature (درختی) */}
               <div>
                 <label className="flex items-center gap-2 text-sm font-bold text-gray-700 mb-2">
                   <Wallet size={16} className="text-pink-500" />
-                  داشبورد مالی
+                  قابلیت‌های پنل
                 </label>
                 <div className="space-y-2">
-                  {(config?.financial_features || []).map((feat) => (
-                    <label key={feat.key} className="flex items-center justify-between p-2 bg-gray-50 rounded-lg cursor-pointer hover:bg-gray-100">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={selectedFeatures.includes(feat.key)}
-                          onChange={() => toggleFeature(feat.key)}
-                          className="w-4 h-4 accent-pink-600"
-                        />
-                        <span className="text-sm text-gray-700">{feat.label}</span>
+                  {panelTree
+                    .filter((feat) => feat.key !== 'trial_shop')
+                    .map((root) => (
+                      <div key={root.id} className="border border-gray-200 rounded-lg overflow-hidden">
+                        {/* والد (عنوان + قیمت) */}
+                        {root.children && root.children.length > 0 ? (
+                          <>
+                            <div className="bg-gray-100 px-3 py-2 flex items-center justify-between">
+                              <span className="text-sm font-bold text-gray-700">{root.label}</span>
+                              {root.price > 0 && (
+                                <span className="text-xs text-gray-500">{Number(root.price).toLocaleString('fa-IR')} تومان</span>
+                              )}
+                            </div>
+                            <div className="p-2 space-y-1.5">
+                              {root.children.map((child) => (
+                                <label key={child.id} className="flex items-center justify-between p-2 bg-gray-50 rounded-lg cursor-pointer hover:bg-gray-100">
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={selectedFeatures.includes(child.key)}
+                                      onChange={() => toggleFeature(child.key)}
+                                      className="w-4 h-4 accent-pink-600"
+                                    />
+                                    <span className="text-sm text-gray-700">{child.label}</span>
+                                  </div>
+                                  <span className="text-xs text-gray-500">{Number(child.price).toLocaleString('fa-IR')} تومان</span>
+                                </label>
+                              ))}
+                            </div>
+                          </>
+                        ) : (
+                          <label className="flex items-center justify-between p-2 bg-gray-50 cursor-pointer hover:bg-gray-100">
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={selectedFeatures.includes(root.key)}
+                                onChange={() => toggleFeature(root.key)}
+                                className="w-4 h-4 accent-pink-600"
+                              />
+                              <span className="text-sm text-gray-700">{root.label}</span>
+                            </div>
+                            <span className="text-xs text-gray-500">{Number(root.price).toLocaleString('fa-IR')} تومان</span>
+                          </label>
+                        )}
                       </div>
-                      <span className="text-xs text-gray-500">{Number(feat.price).toLocaleString('fa-IR')} تومان</span>
-                    </label>
-                  ))}
+                    ))}
                 </div>
               </div>
             </>
