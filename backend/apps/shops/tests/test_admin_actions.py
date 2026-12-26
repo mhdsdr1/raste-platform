@@ -252,8 +252,15 @@ def test_create_shop_requires_seller(user_factory):
 
 @pytest.mark.django_db
 def test_create_product_in_shop(user_factory, shop_product):
-    """ساخت محصول در فروشگاه"""
+    """ساخت محصول در فروشگاه (با اشتراک فعال)"""
+    from apps.users.models import UserSubscription
+    from django.utils import timezone
+    from datetime import timedelta
     shop, _, owner = shop_product
+    UserSubscription.objects.create(
+        user=owner, num_shops=5, num_products=100,
+        is_active=True, expires_at=timezone.now() + timedelta(days=30),
+    )
     client = APIClient()
     client.force_authenticate(user=owner)
 
@@ -268,8 +275,15 @@ def test_create_product_in_shop(user_factory, shop_product):
 
 @pytest.mark.django_db
 def test_create_shop_by_seller(user_factory):
-    """فروشنده می‌تونه فروشگاه بسازه"""
+    """فروشنده می‌تونه فروشگاه بسازه (با اشتراک فعال)"""
+    from apps.users.models import UserSubscription
+    from django.utils import timezone
+    from datetime import timedelta
     seller = user_factory(user_type='seller')
+    UserSubscription.objects.create(
+        user=seller, num_shops=5, num_products=100,
+        is_active=True, expires_at=timezone.now() + timedelta(days=30),
+    )
     client = APIClient()
     client.force_authenticate(user=seller)
 

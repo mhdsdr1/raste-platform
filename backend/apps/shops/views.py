@@ -18,6 +18,13 @@ def create_shop(request):
     user = request.user
     if not user.is_seller:
         return Response({'error': 'فقط فروشندگان'}, status=status.HTTP_403_FORBIDDEN)
+
+    # چک محدودیت اشتراک
+    from apps.users.views import _check_subscription_limit
+    limit_check = _check_subscription_limit(user, 'shop')
+    if not limit_check['allowed']:
+        return Response({'error': limit_check['reason']}, status=status.HTTP_403_FORBIDDEN)
+
     serializer = ShopCreateSerializer(data=request.data)
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -74,6 +81,13 @@ def create_product(request, shop_id):
         shop = Shop.objects.get(id=shop_id, owner=request.user)
     except Shop.DoesNotExist:
         return Response({'error': 'فروشگاه یافت نشد'}, status=status.HTTP_404_NOT_FOUND)
+
+    # چک محدودیت اشتراک
+    from apps.users.views import _check_subscription_limit
+    limit_check = _check_subscription_limit(request.user, 'product')
+    if not limit_check['allowed']:
+        return Response({'error': limit_check['reason']}, status=status.HTTP_403_FORBIDDEN)
+
     serializer = ProductCreateSerializer(data=request.data)
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

@@ -278,6 +278,8 @@ def verify_otp(request):
         
         # چک وضعیت ویژه
         _update_user_featured_status(user)
+        # چک انقضای فروشگاه تستی
+        _expire_trial_shops_for_user(user)
     
     from rest_framework_simplejwt.tokens import RefreshToken
     refresh = RefreshToken.for_user(user)
@@ -990,16 +992,28 @@ def _calculate_subscription_data(user, data):
             return {'error': 'فروشگاه تستی قبلاً استفاده شده است.'}
         if not config.trial_shop_enabled:
             return {'error': 'فروشگاه تستی غیرفعال است.'}
+
+        trial_feature = PanelFeature.objects.filter(key='trial_shop').first()
+        trial_price = trial_feature.price if trial_feature else 0
+
+        all_keys = list(PanelFeature.objects.filter(
+            is_visible=True, parent__isnull=True
+        ).exclude(key='trial_shop').values_list('key', flat=True))
+
+        discount = calculate_panel_discount(user, trial_price) if trial_price > 0 else {'amount': 0}
+        discount_amount = discount.get('amount', 0)
+        final_price = max(0, trial_price - discount_amount)
+
         return {
             'is_trial': True,
             'num_shops': 1,
             'num_products': config.trial_shop_products,
-            'selected_features': list(PanelFeature.objects.filter(is_visible=True, parent__isnull=True).exclude(key='trial_shop').values_list('key', flat=True)),
-            'total_price': 0,
-            'discount_amount': 0,
-            'final_price': 0,
-            'discount_description': '',
-            'discount_type': 'none',
+            'selected_features': all_keys,
+            'total_price': trial_price,
+            'discount_amount': discount_amount,
+            'final_price': final_price,
+            'discount_description': discount.get('description', ''),
+            'discount_type': discount.get('type', 'none'),
         }
 
     try:
@@ -1223,3 +1237,41 @@ def panel_feature_update(request, feature_id):
     serializer.is_valid(raise_exception=True)
     serializer.save()
     return Response(serializer.data)
+
+
+
+
+def _expire_trial_shops_for_user(user):
+    """غیرفعال‌سازی فروشگاه‌های تستی منقضی این کاربر (بعد از لاگین)"""
+    from apps.shops.models import Shop
+    Shop.objects.filter(
+        owner=user,
+        is_trial=True,
+        trial_expires_at__lt=timezone.now(),
+        is_active=True,
+    ).update(is_active=False)
+
+
+# ==================== Subscription Limit Check ====================
+
+def _check_subscription_limit(user, limit_type='shop'):
+    """چک کن کاربر می‌تونه فروشگاه/محصول جدید بسازه (بر اساس اشتراک فعال)"""
+    from .models import UserSubscription
+    from apps.shops.models import Shop, Product
+
+    sub = UserSubscription.objects.filter(user=user, is_active=True).first()
+    if not sub:
+        return {'allowed': False, 'reason': 'اشتراک فعال ندارید. لطفاً پنل خریداری کنید.'}
+    if sub.is_expired:
+        return {'allowed': False, 'reason': 'اشتراک شما منقضی شده است. لطفاً تمدید کنید.'}
+
+    if limit_type == 'shop':
+        count = Shop.objects.filter(owner=user, is_active=True).count()
+        if count >= sub.num_shops:
+            return {'allowed': False, 'reason': f'حداکثر {sub.num_shops} فروشگاه مجاز است.'}
+    elif limit_type == 'product':
+        count = Product.objects.filter(shop__owner=user, is_deleted=False).count()
+        if count >= sub.num_products:
+            return {'allowed': False, 'reason': f'حداکثر {sub.num_products} محصول مجاز است.'}
+
+    return {'allowed': True}
